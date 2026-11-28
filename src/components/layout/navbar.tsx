@@ -290,9 +290,7 @@ export function Navbar({
   sidebarToggle,
   transparent = false,
 }: NavbarProps) {
-  // "/" is the events list; "/events" is the same page under its own path.
-  const raw = usePathname();
-  const pathname = raw === "/events" ? "/" : raw;
+  const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const scrolled = useScrolledPast("app-scroll-region", 8, transparent);
 
