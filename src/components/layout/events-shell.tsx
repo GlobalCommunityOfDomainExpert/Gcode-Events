@@ -188,7 +188,10 @@ export function EventsShell({ session, children }: EventsShellProps) {
   const links = buildEventsNavLinks(session);
   const [sidebarOpen, toggleSidebar] = useSidebarOpen();
   const organizerNav = useOrganizerNav();
-  const transparent = pathname === "/";
+  // The events list is served at "/" through a rewrite, and the server may
+  // still report the page's own path ("/events") while rendering, so both
+  // count; otherwise the server and browser disagree and the header breaks.
+  const transparent = pathname === "/" || pathname === "/events";
 
   if (!session) {
     return (
