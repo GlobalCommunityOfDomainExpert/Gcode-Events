@@ -1,6 +1,5 @@
 "use client";
 
-import { asset } from "@/lib/asset";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Download, Trash2, Users } from "lucide-react";
 import {
@@ -46,6 +45,7 @@ import {
   submissionStatusTone,
   ticketTypeTone,
 } from "./status-maps";
+import { withBasePath } from "@/lib/base-path";
 
 const AGE_CATEGORY_LABELS: Record<"YOUNGSTER" | "ADULT" | "SENIOR", string> = {
   YOUNGSTER: "Youngster (below 18)",
@@ -652,7 +652,7 @@ export function AttendeesTab({
                 {isUploadedAudioUrl(viewing.audioSubmissionUrl) ? (
                   <audio
                     controls
-                    src={asset(`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`)}
+                    src={withBasePath(`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`)}
                     className="w-full"
                   />
                 ) : (

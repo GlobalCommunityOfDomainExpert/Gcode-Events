@@ -1,6 +1,6 @@
-import { asset } from "@/lib/asset";
 import type { Metadata } from "next";
 import { ButtonLink } from "@/components/atoms";
+import { withBasePath } from "@/lib/base-path";
 
 export const metadata: Metadata = {
   title: "Our Team – GCODE Events",
@@ -16,54 +16,54 @@ interface TeamMember {
 }
 
 const teamMembers: TeamMember[] = [
-  { name: "Srinivas", role: "Ex Accenture", photo: asset("/srini.jpg") },
-  { name: "Arup Mohanty", role: "Ex Oracle", photo: asset("/Arup.jpg") },
-  { name: "Arun Mohan", role: "CTO at Maathra", photo: asset("/Arun.jpg") },
-  { name: "Manoj Lewis", role: "Ex Dell", photo: asset("/Manoj.jpg") },
+  { name: "Srinivas", role: "Ex Accenture", photo: "/srini.jpg" },
+  { name: "Arup Mohanty", role: "Ex Oracle", photo: "/Arup.jpg" },
+  { name: "Arun Mohan", role: "CTO at Maathra", photo: "/Arun.jpg" },
+  { name: "Manoj Lewis", role: "Ex Dell", photo: "/Manoj.jpg" },
 ];
 
 const advisors: TeamMember[] = [
   {
     name: "Vishwanath Rajagopal",
     role: "Ex NielsenIQ",
-    photo: asset("/vishi.jpg"),
+    photo: "/vishi.jpg",
   },
-  { name: "Nitin Gupta", role: "The Solutions Company", photo: asset("/nitin.jpg") },
+  { name: "Nitin Gupta", role: "The Solutions Company", photo: "/nitin.jpg" },
   {
     name: "Gurucharan Singh",
     role: "Group Chief Human Resource Officer & Corporate Relations at Sapthagiri NPS University",
-    photo: asset("/guru.jpg"),
+    photo: "/guru.jpg",
   },
-  { name: "Satish", role: "Ex Birlasoft", photo: asset("/satish.jpg") },
-  { name: "Jeevan", role: "Ex Microsoft", photo: asset("/Jeevan.jpg") },
-  { name: "Jyotiranjan", role: "Ex Wipro", photo: asset("/Jyoti.jpg") },
+  { name: "Satish", role: "Ex Birlasoft", photo: "/satish.jpg" },
+  { name: "Jeevan", role: "Ex Microsoft", photo: "/Jeevan.jpg" },
+  { name: "Jyotiranjan", role: "Ex Wipro", photo: "/Jyoti.jpg" },
   {
     name: "Avil Rakshith Salins",
     role: "Salins & Co",
-    photo: asset("/avil.jpg"),
+    photo: "/avil.jpg",
   },
   {
     name: "Guru Raja Bhata",
     role: "Co Founder at Kredo Analytics Pvt",
-    photo: asset("/gururaja.jpg"),
+    photo: "/gururaja.jpg",
   },
   {
     name: "Gyanveer Singh",
     role: "LexAnalytico",
-    photo: asset("/Gyanveer.jpg"),
+    photo: "/Gyanveer.jpg",
   },
   {
     name: "Anantharaman",
     role: "Ex SASTRA's Technology Business Incubator",
-    photo: asset("/raman.jpg"),
+    photo: "/raman.jpg",
   },
-  { name: "Anil Mohanty", role: "Ex DN Homes", photo: asset("/anil.jpg") },
+  { name: "Anil Mohanty", role: "Ex DN Homes", photo: "/anil.jpg" },
   {
     name: "Pooja Singh",
     role: "Co Founder at Excellential Consulting Services",
-    photo: asset("/pooja.jpg"),
+    photo: "/pooja.jpg",
   },
-  { name: "Debashish Roy", photo: asset("/deb.jpg") },
+  { name: "Debashish Roy", photo: "/deb.jpg" },
 ];
 
 function initialsOf(name: string) {
@@ -108,7 +108,7 @@ function MemberSection({
               {member.photo ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={member.photo}
+                  src={withBasePath(member.photo)}
                   alt={member.name}
                   className="size-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
                 />

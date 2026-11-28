@@ -1,4 +1,3 @@
-import { asset } from "@/lib/asset";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -7,6 +6,7 @@ import {
   LinkedInIcon,
   XIcon as TwitterIcon,
 } from "@/components/molecules/social-icon";
+import { withBasePath } from "@/lib/base-path";
 
 const socialLinks = [
   { label: "Twitter / X", href: "#", icon: TwitterIcon },
@@ -55,7 +55,7 @@ export function Footer() {
         <div className="flex flex-col gap-8 sm:flex-row sm:justify-between">
           <div className="max-w-xs space-y-3">
             <Image
-              src={asset("/gcode-logo-black.png")}
+              src={withBasePath("/gcode-logo-black.png")}
               width={120}
               height={24}
               alt="GCODE"
@@ -82,7 +82,7 @@ export function Footer() {
           <div className="flex flex-wrap gap-8 sm:gap-16">
             <FooterLinkGroup
               title="Explore"
-              links={[{ label: "Events", href: "/events" }]}
+              links={[{ label: "Events", href: "/" }]}
             />
             <FooterLinkGroup
               title="Company"

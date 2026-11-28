@@ -1,11 +1,7 @@
 import type { NextConfig } from "next";
-import { BASE_PATH } from "./src/lib/asset";
+import { BASE_PATH } from "./src/lib/base-path";
 
 const nextConfig: NextConfig = {
-  // Served at gcode.in/events (routed here by the landing site) and on its
-  // own at events.gcode.in/events. URLs Next doesn't prefix itself use
-  // asset() from src/lib/asset.ts.
-  basePath: BASE_PATH,
   // @ffmpeg-installer/ffmpeg picks its platform binary via a runtime
   // require() built from a variable path — Turbopack can't statically
   // resolve that and fails the build. Keep it external so it's just
@@ -13,6 +9,12 @@ const nextConfig: NextConfig = {
   // oracledb (src/infrastructure/database) loads optional native modules and
   // reads tnsnames/wallet files at runtime — bundling it breaks both.
   serverExternalPackages: ["@ffmpeg-installer/ffmpeg", "oracledb"],
+
+  // Served under uat.gcode.in/events through a reverse proxy, which must
+  // forward the path unchanged (no prefix stripping). See src/lib/base-path.ts.
+  // The events list is the homepage ("/events") and event pages sit right
+  // under it ("/events/<id>"), from app/(public)/(events).
+  basePath: BASE_PATH,
 };
 
 export default nextConfig;

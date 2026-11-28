@@ -1,6 +1,5 @@
 "use client";
 
-import { asset } from "@/lib/asset";
 import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -15,6 +14,7 @@ import {
 import { Button, Icon } from "@/components/atoms";
 import { Dropdown, DropdownItem } from "@/components/molecules";
 import Image from "next/image";
+import { withBasePath } from "@/lib/base-path";
 
 export interface NavLink {
   label: string;
@@ -43,7 +43,7 @@ export interface NavbarProps {
   transparent?: boolean;
 }
 
-const defaultLinks: NavLink[] = [{ label: "Events", href: "/events" }];
+const defaultLinks: NavLink[] = [{ label: "Events", href: "/" }];
 
 const defaultResourcesItems: DropdownItem[] = [];
 
@@ -271,7 +271,7 @@ function MobileMenuPanel({
 export function Navbar({
   logo = (
     <Image
-      src={asset("/app-logo.png")}
+      src={withBasePath("/app-logo.png")}
       width={100}
       height={20}
       alt="logo"
