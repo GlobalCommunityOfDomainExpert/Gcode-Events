@@ -39,13 +39,19 @@ function secret(): Uint8Array {
   return cachedSecret;
 }
 
+// Same shape AUTH_PKG.generate_jwt issues (iss GCODE, aud GCODE_FRONTEND, full_name), so one token works here, on
+// GCODE Advisory and in ORDS (AUTH_PKG.get_verified_user_id) — as long as AUTH_SECRET is AUTH_PKG's signing key.
+// `name` and `email` stay for this app's own reads.
 export async function signSession(user: SessionUser): Promise<string> {
   return new SignJWT({
     role: user.role,
     name: user.fullName,
+    full_name: user.fullName,
     ...(user.email && { email: user.email }),
   })
-    .setProtectedHeader({ alg: "HS256" })
+    .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+    .setIssuer("GCODE")
+    .setAudience("GCODE_FRONTEND")
     .setSubject(user.userId)
     .setIssuedAt()
     .setExpirationTime(`${SESSION_MAX_AGE_SECONDS}s`)
@@ -64,7 +70,8 @@ export async function verifySession(
     return {
       userId: payload.sub,
       role: String(payload.role ?? "NONE"),
-      fullName: String(payload.name ?? ""),
+      // Our tokens carry `name`; tokens issued by AUTH_PKG (Advisory sign-in) carry `full_name`.
+      fullName: String(payload.name ?? payload.full_name ?? ""),
       ...(typeof payload.email === "string" && { email: payload.email }),
       ...(payload.exp && {
         expiresAt: new Date(payload.exp * 1000).toISOString(),
