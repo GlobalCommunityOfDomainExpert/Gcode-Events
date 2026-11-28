@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import { ReactNode } from "react";
 import Image from "next/image";
 import NextLink from "next/link";
@@ -24,7 +25,7 @@ export default function AuthLayout({ children }: { children: ReactNode }) {
           <header className="flex items-center justify-between gap-4 px-6 py-5 sm:px-10">
             <NextLink href="/" className="lg:hidden" aria-label="GCODE Events home">
               <Image
-                src="/gcode-logo-black.png"
+                src={asset("/gcode-logo-black.png")}
                 width={120}
                 height={52}
                 alt="GCODE"

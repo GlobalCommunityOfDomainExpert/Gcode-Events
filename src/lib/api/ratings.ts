@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import { v1Request } from "./client";
 import type {
   LiveState,
@@ -23,14 +24,16 @@ export function liveStateStreamUrl(
   attendeeId?: number | string,
 ): string {
   const query = attendeeId !== undefined ? `?attendeeId=${attendeeId}` : "";
-  return `/api/v1/events/${eventId}/live-state/stream${query}`;
+  return asset(`/api/v1/events/${eventId}/live-state/stream${query}`);
 }
 
 export function reactionsStreamUrl(
   eventId: number | string,
   performerId: number | string,
 ): string {
-  return `/api/v1/events/${eventId}/reactions/stream?performerId=${performerId}`;
+  return asset(
+    `/api/v1/events/${eventId}/reactions/stream?performerId=${performerId}`,
+  );
 }
 
 // Public. Pass the caller's own attendee id to also get `alreadyRated`.

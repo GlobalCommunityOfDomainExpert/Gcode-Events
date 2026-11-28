@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 // Building blocks of the public event page, shared with the organizer's
 // edit page so its preview renders exactly what attendees see — one
 // section at a time.
@@ -509,7 +510,7 @@ export function EthosSection({ event }: { event: Event }) {
       <div className="flex items-center gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/app-logo.png"
+          src={asset("/app-logo.png")}
           alt="GCODE"
           className="h-8 w-auto object-contain"
         />

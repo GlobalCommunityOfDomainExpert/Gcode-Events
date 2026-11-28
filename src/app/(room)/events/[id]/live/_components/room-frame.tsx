@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { ReactNode } from "react";
 
@@ -20,7 +21,7 @@ export function RoomFrame({
       <header className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6">
         <Link href="/events" className="shrink-0" aria-label="GCODE Events">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/app-logo.png" alt="GCODE" className="h-8 w-auto" />
+          <img src={asset("/app-logo.png")} alt="GCODE" className="h-8 w-auto" />
         </Link>
         <p className="text-small hidden min-w-0 truncate text-white/70 sm:block">
           {title}

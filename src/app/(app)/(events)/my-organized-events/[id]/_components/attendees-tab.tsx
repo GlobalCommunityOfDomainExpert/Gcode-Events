@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, Download, Trash2, Users } from "lucide-react";
 import {
@@ -651,7 +652,7 @@ export function AttendeesTab({
                 {isUploadedAudioUrl(viewing.audioSubmissionUrl) ? (
                   <audio
                     controls
-                    src={`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`}
+                    src={asset(`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`)}
                     className="w-full"
                   />
                 ) : (

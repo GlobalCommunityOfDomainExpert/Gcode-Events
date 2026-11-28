@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import type { ApiErrorBody, PageInfo } from "@/server/http/contract";
 
 // TODO: Define Defferent Error Class
@@ -41,7 +42,7 @@ async function v1Fetch<TBody>(
   }
   const qs = params.size ? `?${params}` : "";
 
-  const res = await fetch(`/api/v1${path}${qs}`, {
+  const res = await fetch(asset(`/api/v1${path}${qs}`), {
     method,
     headers: raw
       ? { "Content-Type": raw.body.type || "application/octet-stream", ...raw.headers }

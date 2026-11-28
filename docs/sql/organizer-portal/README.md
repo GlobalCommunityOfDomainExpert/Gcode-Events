@@ -35,6 +35,7 @@ Besides the usual `DB_*` and `AUTH_SECRET`:
 | `OCI_RECORDINGS_BUCKET_NAME` | a **private** bucket for recordings (the other `OCI_*` vars already exist) |
 | `PUBLIC_BASE_URL` | optional; the site origin the provider calls back and join links use, default the request origin |
 | `ROOM_LIMIT_INTERACTIVE`, `ROOM_LIMIT_VIEWERS` | optional plan limits, default 50 and 100 |
+| `NEXT_PUBLIC_ASSET_PREFIX=/events-static` | set when the app is served inside another site (gcode.in/events). Its files, images and /api calls are then asked for under this prefix; the other site must forward `/events`, `/events/*` and `/events-static/*` to this app. Unset elsewhere. Needs a rebuild |
 | `LIVE_ATTENDEE_STREAM_ONLY=1` | optional; Webinar attendees get only the HLS address, never a room token |
 
 `ORDS_PORTAL_KEY` and `ORDS_ROOT` are no longer used.

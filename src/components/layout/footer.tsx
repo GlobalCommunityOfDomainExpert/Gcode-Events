@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -54,7 +55,7 @@ export function Footer() {
         <div className="flex flex-col gap-8 sm:flex-row sm:justify-between">
           <div className="max-w-xs space-y-3">
             <Image
-              src="/gcode-logo-black.png"
+              src={asset("/gcode-logo-black.png")}
               width={120}
               height={24}
               alt="GCODE"

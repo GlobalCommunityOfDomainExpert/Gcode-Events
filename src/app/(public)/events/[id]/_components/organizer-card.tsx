@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 export function OrganizerCard() {
   return (
     <div className="bg-primary space-y-3 rounded-md p-6">
@@ -5,7 +6,7 @@ export function OrganizerCard() {
         About organizer
       </p>
       <img
-        src="/app-logo.png"
+        src={asset("/app-logo.png")}
         alt="GCODE"
         className="h-10 w-auto object-contain"
       />

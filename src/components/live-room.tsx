@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader } from "lucide-react";
@@ -285,7 +286,7 @@ function roomOptions(
     brandName: "GCODE Events",
     // The square GCODE mark: Prebuilt shows the logo in a small round slot, so
     // the wide wordmark (app-logo.png) would be squeezed.
-    brandLogoURL: `${origin}/apple-icon.png`,
+    brandLogoURL: `${origin}${asset("/apple-icon.png")}`,
     poweredBy: "false",
     topbarEnabled: "true",
     layoutType: "SIDEBAR",

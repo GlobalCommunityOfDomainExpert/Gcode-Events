@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
@@ -507,7 +508,7 @@ export default function EventsPage() {
       {/* ------------------------------------------------------------ hero */}
       <div className="relative left-1/2 flex min-h-110 w-screen -translate-x-1/2 items-center overflow-hidden bg-black lg:min-h-135">
         <Image
-          src="/banner-hero.png"
+          src={asset("/banner-hero.png")}
           alt=""
           fill
           className="hidden object-cover sm:block"

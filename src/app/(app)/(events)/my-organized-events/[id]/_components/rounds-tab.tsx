@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, Button, Input } from "@/components/atoms";
 import {
@@ -639,7 +640,7 @@ export function RoundsTab({
               return (
                 <audio
                   controls
-                  src={`/api/audio-proxy?url=${encodeURIComponent(row.audioSubmissionUrl)}`}
+                  src={asset(`/api/audio-proxy?url=${encodeURIComponent(row.audioSubmissionUrl)}`)}
                   className="h-8 max-w-56"
                 />
               );

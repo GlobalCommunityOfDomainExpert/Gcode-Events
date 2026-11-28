@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import { ReactNode, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -270,7 +271,7 @@ function MobileMenuPanel({
 export function Navbar({
   logo = (
     <Image
-      src={"/app-logo.png"}
+      src={asset("/app-logo.png")}
       width={100}
       height={20}
       alt="logo"

@@ -1,3 +1,4 @@
+import { asset } from "@/lib/asset";
 // Shared display helpers: IST date/time formatting, image URLs, and small
 // parsers used by several adapters.
 
@@ -12,9 +13,9 @@ export function resolveImageUrl(url: string | null): string | undefined {
   // Local previews (editor cover picker) — already loadable as-is.
   if (url.startsWith("blob:") || url.startsWith("data:")) return url;
   // Same-origin: our API routes and static assets bundled in /public.
-  if (url.startsWith("/api/") || url.startsWith("/images/")) return url;
+  if (url.startsWith("/api/") || url.startsWith("/images/")) return asset(url);
   const dbCover = url.match(/^\/events\/(\d+)\/cover-image-file$/);
-  if (dbCover) return `/api/v1/events/${dbCover[1]}/cover-image`;
+  if (dbCover) return asset(`/api/v1/events/${dbCover[1]}/cover-image`);
   // Anything else isn't loadable — show the placeholder.
   return undefined;
 }

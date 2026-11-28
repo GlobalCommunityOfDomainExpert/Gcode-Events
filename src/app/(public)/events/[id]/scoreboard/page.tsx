@@ -1,5 +1,6 @@
 "use client";
 
+import { asset } from "@/lib/asset";
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Mic } from "lucide-react";
@@ -109,7 +110,7 @@ export default function ScoreboardPage() {
     return (
       <div className="fixed inset-0 z-1000 flex items-center justify-center bg-black">
         <Image
-          src={"/app-logo.png"}
+          src={asset("/app-logo.png")}
           width={400}
           height={173}
           alt="logo"
@@ -214,7 +215,7 @@ export default function ScoreboardPage() {
         </Card>
       )}
       <Image
-        src={"/app-logo.png"}
+        src={asset("/app-logo.png")}
         width={200}
         height={87}
         alt="logo"
