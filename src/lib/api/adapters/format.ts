@@ -1,6 +1,7 @@
 // Shared display helpers: IST date/time formatting, image URLs, and small
 // parsers used by several adapters.
 
+import { BASE_PATH, withBasePath } from "@/lib/base-path";
 import { IST } from "@/lib/datetime/ist";
 
 // Cover/banner URLs may be an absolute URL, a same-origin path (our own
@@ -11,10 +12,14 @@ export function resolveImageUrl(url: string | null): string | undefined {
   if (url.startsWith("http")) return url;
   // Local previews (editor cover picker) — already loadable as-is.
   if (url.startsWith("blob:") || url.startsWith("data:")) return url;
-  // Same-origin: our API routes and static assets bundled in /public.
-  if (url.startsWith("/api/") || url.startsWith("/images/")) return url;
-  const dbCover = url.match(/^\/events\/(\d+)\/cover-image-file$/);
-  if (dbCover) return `/api/v1/events/${dbCover[1]}/cover-image`;
+  // Already has the base path (our API's publicImageUrl adds it).
+  if (url.startsWith(`${BASE_PATH}/api/`) || url.startsWith(`${BASE_PATH}/images/`)) return url;
+  // Same-origin: our API routes and static assets bundled in /public. The app
+  // lives under the base path, so a bare /api/... would hit the site in front.
+  if (url.startsWith("/api/") || url.startsWith("/images/")) return withBasePath(url);
+  // Legacy ORDS path for a database-held cover or card image.
+  const dbImage = url.match(/^\/events\/(\d+)\/(cover|card)-image-file$/);
+  if (dbImage) return withBasePath(`/api/v1/events/${dbImage[1]}/${dbImage[2]}-image`);
   // Anything else isn't loadable — show the placeholder.
   return undefined;
 }
