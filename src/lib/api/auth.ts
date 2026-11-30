@@ -82,6 +82,20 @@ export async function signInWithGoogle(
   return result;
 }
 
+let synced: Promise<void> | null = null;
+
+// The snapshot only mirrors the cookie, and the cookie can change without this app knowing: signing in or out on
+// gcode.in or in Advisory (same domain, same gcode_session cookie), or the server ending the session. So once per page
+// load, ask the server who is signed in and make the snapshot match. Callers can await it before deciding someone is
+// signed out.
+export function syncSession(): Promise<void> {
+  synced ??= v1Request<AuthUser | null>("/auth/me", { cache: "no-store" })
+    .then((user) => (user ? setSession(user) : clearSession()))
+    // Network error: keep whatever we had; the server still checks the cookie on every request.
+    .catch(() => {});
+  return synced;
+}
+
 export async function signOut(): Promise<void> {
   clearSession();
   // Best effort: the local profile is already gone, and an expired cookie

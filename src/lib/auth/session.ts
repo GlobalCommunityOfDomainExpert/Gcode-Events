@@ -18,9 +18,30 @@ export interface Session {
   expiresAt: string;
 }
 
+// Components reading the snapshot (useSession) re-render when it changes: in this tab via notify(), in other tabs via
+// the browser's storage event. gcode.in and Advisory share this origin, so their pages can change it too.
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  listeners.forEach((listener) => listener());
+}
+
+export function subscribeSession(listener: () => void): () => void {
+  listeners.add(listener);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === null || e.key === PROFILE_KEY) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
 export function setSession(user: AuthUser): void {
   localStorage.setItem(PROFILE_KEY, JSON.stringify(user));
   localStorage.removeItem(LEGACY_TOKEN_KEY);
+  notify();
 }
 
 export function getSession(): Session | null {
@@ -38,7 +59,7 @@ export function getSession(): Session | null {
     const user = JSON.parse(raw) as AuthUser;
     // Matches the cookie's own expiry, so the UI signs out when it does.
     if (!user.userId || Date.parse(user.expiresAt) <= Date.now()) {
-      clearSession();
+      dropSnapshot();
       return null;
     }
     return {
@@ -49,15 +70,22 @@ export function getSession(): Session | null {
       expiresAt: user.expiresAt,
     };
   } catch {
-    clearSession();
+    dropSnapshot();
     return null;
   }
 }
 
 // Local only — use signOut() from @/lib/api/auth to also end the cookie.
-export function clearSession(): void {
+// No notify(): getSession() runs during render (useSyncExternalStore's getSnapshot), where it must not trigger one.
+function dropSnapshot(): void {
   localStorage.removeItem(PROFILE_KEY);
   localStorage.removeItem(LEGACY_TOKEN_KEY);
+}
+
+export function clearSession(): void {
+  const had = localStorage.getItem(PROFILE_KEY) !== null;
+  dropSnapshot();
+  if (had) notify();
 }
 
 export const ADMIN_ROLE = "ADMIN";
