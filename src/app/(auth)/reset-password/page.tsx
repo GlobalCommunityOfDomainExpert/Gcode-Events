@@ -1,20 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthHeader } from "../_components/auth-header";
-import { ResetPasswordForm } from "../_components/reset-password-form";
+import { ToSharedAuth } from "../_components/to-shared-auth";
 
-export const metadata: Metadata = { title: "Reset password · GCODE Events" };
+export const metadata: Metadata = { title: "Reset password · GCODE", robots: { index: false } };
 
-export default function ResetPasswordPage() {
+/** Forwards to gcode.in's reset-password page; see to-shared-auth.tsx. */
+export default function Page() {
   return (
-    <>
-      <AuthHeader
-        title="Set a new password"
-        subtitle="Choose a strong password you haven't used before."
-      />
-      <Suspense fallback={null}>
-        <ResetPasswordForm />
-      </Suspense>
-    </>
+    <Suspense fallback={null}>
+      <ToSharedAuth page="reset-password" />
+    </Suspense>
   );
 }

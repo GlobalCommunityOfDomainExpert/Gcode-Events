@@ -1,20 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { AuthHeader } from "../_components/auth-header";
-import { SignInForm } from "../_components/sign-in-form";
+import { ToSharedAuth } from "../_components/to-shared-auth";
 
-export const metadata: Metadata = { title: "Sign in · GCODE Events" };
+export const metadata: Metadata = { title: "Sign in · GCODE", robots: { index: false } };
 
-export default function SignInPage() {
+/** Forwards to gcode.in's sign-in page; see to-shared-auth.tsx. */
+export default function Page() {
   return (
-    <>
-      <AuthHeader
-        title="Welcome back"
-        subtitle="Sign in to book events, see your tickets and join live rooms."
-      />
-      <Suspense fallback={null}>
-        <SignInForm />
-      </Suspense>
-    </>
+    <Suspense fallback={null}>
+      <ToSharedAuth page="sign-in" />
+    </Suspense>
   );
 }

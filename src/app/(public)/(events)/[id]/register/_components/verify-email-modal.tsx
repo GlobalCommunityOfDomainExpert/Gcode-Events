@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/atoms";
 import { Modal } from "@/components/molecules";
-import { OtpInput } from "@/app/(auth)/_components/otp-input";
+import { OtpInput } from "./otp-input";
 import { sendGuestOtp, verifyOtp } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 

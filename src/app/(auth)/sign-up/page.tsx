@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { SignUpFlow } from "../_components/sign-up-flow";
+import { ToSharedAuth } from "../_components/to-shared-auth";
 
-export const metadata: Metadata = { title: "Create account · GCODE Events" };
+export const metadata: Metadata = { title: "Create account · GCODE", robots: { index: false } };
 
-export default function SignUpPage() {
+/** Forwards to gcode.in's sign-up page; see to-shared-auth.tsx. */
+export default function Page() {
   return (
     <Suspense fallback={null}>
-      <SignUpFlow />
+      <ToSharedAuth page="sign-up" />
     </Suspense>
   );
 }
