@@ -1,4 +1,6 @@
 import "server-only";
+import { getMailer, type EmailMessage } from "@/infrastructure/email";
+import { otpEmail, passwordResetEmail } from "@/server/email/account";
 import { randomBytes, randomInt } from "node:crypto";
 import type { SessionUser } from "@/server/auth/session";
 import { verifyGoogleIdToken } from "@/server/auth/google";
@@ -43,6 +45,12 @@ function toSessionUser(row: UserRow): SessionUser {
   };
 }
 
+async function sendMail(message: EmailMessage): Promise<void> {
+  await (await getMailer()).send(message);
+}
+
+// Sent inside the auth transaction: a mail that can't go out rolls back the
+// code or token it carried.
 async function sendOrFail(send: () => Promise<void>): Promise<void> {
   try {
     await send();
@@ -78,7 +86,9 @@ export const authService = {
         passwordHash: input.password,
         otp,
       });
-      await sendOrFail(() => tx.sendOtpEmail(input.email, input.fullName, otp));
+      await sendOrFail(() =>
+        sendMail(otpEmail({ to: input.email, fullName: input.fullName, otp })),
+      );
     });
     return { message: "OTP sent to email" };
   },
@@ -93,7 +103,9 @@ export const authService = {
         otp,
       });
       await sendOrFail(() =>
-        tx.sendOtpEmail(input.email, input.fullName || "there", otp),
+        sendMail(
+          otpEmail({ to: input.email, fullName: input.fullName || "there", otp }),
+        ),
       );
     });
     return { message: "OTP sent to email" };
@@ -172,7 +184,9 @@ export const authService = {
     await inAuthTransaction(async (tx) => {
       await tx.replaceResetToken(user.email, token);
       await sendOrFail(() =>
-        tx.sendResetEmail(user.email, user.full_name, link),
+        sendMail(
+          passwordResetEmail({ to: user.email, fullName: user.full_name, link }),
+        ),
       );
     });
     return { message };

@@ -1,10 +1,11 @@
 import "server-only";
-import type { Row } from "@/infrastructure/database";
+import { DatabaseError } from "@/infrastructure/database/errors";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
-// Registrations. Writes go through GCODE_EVENT_PARTICIPANTS_API (Phase 1);
-// create/update/delete/submit_audio COMMIT inside the package, so they
-// can't join a wider transaction. replace_answers and save_answers don't.
+// Plain SQL for registrations. The rules that used to live in
+// GCODE_EVENT_PARTICIPANTS_API are in registration.ts and
+// participants.service.ts; the package is no longer used by events (the
+// payments package still calls it internally until payments is ported).
 
 export interface MyParticipationRow {
   participant_id: number;
@@ -46,45 +47,81 @@ export interface ParticipantRow {
   [key: string]: unknown;
 }
 
-export interface CreateParticipantInput {
-  eventId: number;
-  userId?: string;
-  email?: string;
-  fullName?: string;
-  phone?: string;
-  quantity: number;
-  category: string;
-  skipWindowCheck: boolean;
-  skipEmailVerification: boolean;
-}
+// What a registration needs from its event; the window flags are worked out
+// against the database clock.
+export type RegistrationEventRow = {
+  title: string;
+  start_date: Date | null;
+  city: string | null;
+  venue_address: string | null;
+  attendee_label: string | null;
+  participant_label: string | null;
+  ticket_price: number | null;
+  participant_price: number | null;
+  max_attendees: number | null;
+  max_tickets_per_registration: number | null;
+  participant_capacity: number | null;
+  participant_max_tickets_per_registration: number | null;
+  attendee_not_open: number;
+  attendee_closed: number;
+  participant_not_open: number;
+  participant_closed: number;
+};
+
+export type AccountRow = {
+  user_id: string;
+  email: string;
+  full_name: string | null;
+  phone: string | null;
+  is_phone_verified: string | null;
+};
+
+const ACCOUNT_COLUMNS = `TO_CHAR(user_id) AS user_id, email, full_name, phone,
+  is_phone_verified`;
+
+const PARTICIPANT_COLUMNS = `p.id, p.event_id, TO_CHAR(p.user_id) AS user_id,
+  p.user_name, p.quantity, p.status, p.active, p.applied_on, gu.email, gu.phone,
+  gr.role_name, p.category, p.audio_submission_url, p.audio_submitted_on`;
+
+const PARTICIPANT_FROM = `gcode_event_participants p
+  LEFT JOIN gcode_users gu ON gu.user_id = p.user_id
+  LEFT JOIN gcode_roles gr ON gr.role_id = gu.role_id`;
 
 export function createParticipantsRepository(source: DbSource = standalone) {
   return {
     async listByUser(userId: string): Promise<MyParticipationRow[]> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN gcode_event_participants_api.list_by_user(TO_NUMBER(:userId), :rows); END;",
-        { userId, rows: { out: "cursor" } },
+      const { rows } = await db.query<MyParticipationRow>(
+        `SELECT p.id AS participant_id, p.event_id, e.title AS event_name,
+                e.event_type_id, e.mode_of_event_id, e.status_id, e.start_date,
+                e.city, e.venue_address AS address, e.ticket_price,
+                e.participant_price, e.cover_image_url, p.quantity, p.status,
+                p.active, p.applied_on, p.category
+           FROM gcode_event_participants p
+           JOIN events e ON e.id = p.event_id
+          WHERE p.user_id = TO_NUMBER(:userId)
+          ORDER BY e.start_date DESC NULLS LAST`,
+        { userId },
       );
-      return rows as MyParticipationRow[];
+      return rows;
     },
 
     async listByEvent(eventId: number): Promise<ParticipantRow[]> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN gcode_event_participants_api.list_by_event(:eventId, :rows); END;",
-        { eventId, rows: { out: "cursor" } },
+      const { rows } = await db.query<ParticipantRow>(
+        `SELECT ${PARTICIPANT_COLUMNS} FROM ${PARTICIPANT_FROM}
+          WHERE p.event_id = :eventId ORDER BY p.applied_on DESC`,
+        { eventId },
       );
-      return rows as ParticipantRow[];
+      return rows;
     },
 
     async getById(id: number): Promise<ParticipantRow | null> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN gcode_event_participants_api.get_participant(:id, :rows); END;",
-        { id, rows: { out: "cursor" } },
+      return db.queryOne<ParticipantRow>(
+        `SELECT ${PARTICIPANT_COLUMNS} FROM ${PARTICIPANT_FROM} WHERE p.id = :id`,
+        { id },
       );
-      return (rows[0] as ParticipantRow | undefined) ?? null;
     },
 
     // An active, non-cancelled registration for this person, if any.
@@ -104,28 +141,115 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       return row?.id ?? null;
     },
 
-    async create(input: CreateParticipantInput): Promise<number> {
+    // ── registering (see registration.ts) ──────────────────────────────
+
+    async registrationEvent(eventId: number): Promise<RegistrationEventRow | null> {
+      const db = await source();
+      const flag = (col: string, cmp: string) =>
+        `CASE WHEN ${col} IS NOT NULL AND SYSTIMESTAMP ${cmp} ${col} THEN 1 ELSE 0 END`;
+      return db.queryOne<RegistrationEventRow>(
+        `SELECT title, start_date, city, venue_address, attendee_label,
+                participant_label, ticket_price, participant_price,
+                max_attendees, max_tickets_per_registration, participant_capacity,
+                participant_max_tickets_per_registration,
+                ${flag("registration_start", "<")} AS attendee_not_open,
+                ${flag("registration_deadline", ">")} AS attendee_closed,
+                ${flag("participant_registration_start", "<")} AS participant_not_open,
+                ${flag("participant_registration_deadline", ">")} AS participant_closed
+           FROM events WHERE id = :eventId`,
+        { eventId },
+      );
+    },
+
+    // Tickets already taken in a category (active registrations).
+    async booked(eventId: number, category: string): Promise<number> {
+      const db = await source();
+      const row = await db.queryOne<{ n: number }>(
+        `SELECT NVL(SUM(quantity), 0) AS n FROM gcode_event_participants
+          WHERE event_id = :eventId AND active = 'Y' AND category = :category`,
+        { eventId, category },
+      );
+      return row?.n ?? 0;
+    },
+
+    async accountById(userId: string): Promise<AccountRow | null> {
+      const db = await source();
+      return db.queryOne<AccountRow>(
+        `SELECT ${ACCOUNT_COLUMNS} FROM gcode_users WHERE user_id = TO_NUMBER(:userId)`,
+        { userId },
+      );
+    },
+
+    async accountByEmail(email: string): Promise<AccountRow | null> {
+      const db = await source();
+      return db.queryOne<AccountRow>(
+        `SELECT ${ACCOUNT_COLUMNS} FROM gcode_users WHERE email = :email`,
+        { email },
+      );
+    },
+
+    // The guest OTP row: whether the email was verified, and whether a phone
+    // was verified with it.
+    async pendingSignUp(
+      email: string,
+    ): Promise<{ is_verified: string | null; is_phone_verified: string | null } | null> {
+      const db = await source();
+      return db.queryOne(
+        `SELECT is_verified, is_phone_verified FROM gcode_pending_users
+          WHERE email = :email`,
+        { email },
+      );
+    },
+
+    // A light account for a guest. Null when one with the email appeared in
+    // the meantime.
+    async insertAccount(a: {
+      email: string;
+      fullName: string | null;
+      phone: string | null;
+      phoneVerified: string;
+    }): Promise<string | null> {
+      const db = await source();
+      try {
+        const out = await db.call<{ userId: string }>(
+          `INSERT INTO gcode_users (email, full_name, phone, is_phone_verified)
+           VALUES (:email, :fullName, :phone, :phoneVerified)
+           RETURNING TO_CHAR(user_id) INTO :userId`,
+          { ...a, userId: { out: "string" } },
+        );
+        return out.userId;
+      } catch (err) {
+        if (DatabaseError.is(err) && err.code === "UNIQUE_VIOLATION") return null;
+        throw err;
+      }
+    },
+
+    async deletePendingSignUp(email: string): Promise<void> {
+      const db = await source();
+      await db.execute("DELETE FROM gcode_pending_users WHERE email = :email", {
+        email,
+      });
+    },
+
+    // created_by/updated_by are the database user, as the package wrote.
+    async insertParticipant(p: {
+      eventId: number;
+      userId: string;
+      userName: string | null;
+      quantity: number;
+      category: string;
+      status: string;
+    }): Promise<number> {
       const db = await source();
       const out = await db.call<{ id: number }>(
-        `BEGIN gcode_event_participants_api.create_participant(
-           p_event_id => :eventId, p_email => :email, p_full_name => :fullName,
-           p_phone => :phone, p_user_id => TO_NUMBER(:userId),
-           p_quantity => :quantity, p_category => :category,
-           p_skip_window_check => :skipWindow,
-           p_skip_email_verification => :skipVerification,
-           p_id => :id); END;`,
-        {
-          eventId: input.eventId,
-          email: input.email ?? null,
-          fullName: input.fullName ?? null,
-          phone: input.phone ?? null,
-          userId: input.userId ?? null,
-          quantity: input.quantity,
-          category: input.category,
-          skipWindow: input.skipWindowCheck ? "Y" : "N",
-          skipVerification: input.skipEmailVerification ? "Y" : "N",
-          id: { out: "number" },
-        },
+        `INSERT INTO gcode_event_participants (
+           event_id, user_id, user_name, quantity, applied_on, status, active,
+           category, created_by, created_on, updated_by, updated_on)
+         VALUES (
+           :eventId, TO_NUMBER(:userId), :userName, :quantity, SYSTIMESTAMP,
+           :status, 'Y', :category, USER, SYSTIMESTAMP, USER, SYSTIMESTAMP)
+         RETURNING id INTO :id`,
+        { ...p, id: { out: "number" } },
       );
       return out.id;
     },
@@ -133,20 +257,67 @@ export function createParticipantsRepository(source: DbSource = standalone) {
     // Soft delete: status CANCELLED, active N (history is kept).
     async cancel(id: number): Promise<void> {
       const db = await source();
-      await db.call(
-        "BEGIN gcode_event_participants_api.delete_participant(:id); END;",
+      await db.execute(
+        `UPDATE gcode_event_participants
+            SET status = 'CANCELLED', active = 'N',
+                updated_by = USER, updated_on = SYSTIMESTAMP
+          WHERE id = :id`,
         { id },
       );
     },
 
-    // Enforces the 24h submission window; emails a receipt.
-    async submitAudio(id: number, url: string): Promise<Date | null> {
+    // ── audio submission ───────────────────────────────────────────────
+
+    // The 24 h after the participant registration deadline (or, with none,
+    // after registering) are the submission window. Null: no registration.
+    async submissionWindow(
+      id: number,
+    ): Promise<{ event_id: number; is_open: number } | null> {
+      const db = await source();
+      return db.queryOne(
+        `SELECT p.event_id,
+                CASE WHEN SYSTIMESTAMP >
+                          NVL(e.participant_registration_deadline, p.applied_on)
+                          + INTERVAL '24' HOUR
+                     THEN 0 ELSE 1 END AS is_open
+           FROM gcode_event_participants p
+           JOIN events e ON e.id = p.event_id
+          WHERE p.id = :id`,
+        { id },
+      );
+    },
+
+    async saveAudio(id: number, url: string): Promise<Date | null> {
       const db = await source();
       const out = await db.call<{ submittedOn: Date | null }>(
-        "BEGIN gcode_event_participants_api.submit_audio(:id, :url, :submittedOn); END;",
+        `UPDATE gcode_event_participants
+            SET audio_submission_url = :url, audio_submitted_on = SYSTIMESTAMP
+          WHERE id = :id
+          RETURNING audio_submitted_on INTO :submittedOn`,
         { id, url, submittedOn: { out: "date" } },
       );
       return out.submittedOn;
+    },
+
+    // Who a submission receipt goes to.
+    async submitter(id: number): Promise<{
+      full_name: string | null;
+      event_id: number;
+      event_title: string;
+      email: string | null;
+      phone: string | null;
+      is_phone_verified: string | null;
+    } | null> {
+      const db = await source();
+      return db.queryOne(
+        `SELECT p.user_name AS full_name, p.event_id, e.title AS event_title,
+                u.email, u.phone, u.is_phone_verified
+           FROM gcode_event_participants p
+           JOIN events e ON e.id = p.event_id
+           LEFT JOIN gcode_users u ON u.user_id = p.user_id
+          WHERE p.id = :id`,
+        { id },
+      );
     },
 
     async answers(participantId: number) {
@@ -182,28 +353,29 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       return rows;
     },
 
+    // Full replace of the base answers (the old replace_answers).
     async replaceAnswers(
       participantId: number,
-      itemsJson: string,
+      items: { questionId: number; optionId?: number; answerText?: string }[],
     ): Promise<void> {
       const db = await source();
-      await db.call(
-        "BEGIN gcode_event_participants_api.replace_answers(:participantId, :items); END;",
-        { participantId, items: itemsJson },
+      await db.execute(
+        "DELETE FROM participant_question_answers WHERE participant_id = :participantId",
+        { participantId },
       );
-    },
-
-    // Validates against the event's follow-up tree (required follow-ups,
-    // "Other" text) and raises a readable error when something's missing.
-    async saveAdvancedAnswers(
-      participantId: number,
-      itemsJson: string,
-    ): Promise<void> {
-      const db = await source();
-      await db.call(
-        "BEGIN gcode_event_adv_q_api.save_answers(:participantId, :items); END;",
-        { participantId, items: itemsJson },
-      );
+      for (const a of items) {
+        await db.execute(
+          `INSERT INTO participant_question_answers
+             (participant_id, question_id, option_id, answer_text)
+           VALUES (:participantId, :questionId, :optionId, :answerText)`,
+          {
+            participantId,
+            questionId: a.questionId,
+            optionId: a.optionId ?? null,
+            answerText: a.answerText ?? null,
+          },
+        );
+      }
     },
 
     async youtubeTracks(participantId: number) {

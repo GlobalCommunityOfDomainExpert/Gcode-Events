@@ -532,19 +532,6 @@ export function createPortalRepository(source: DbSource = standalone) {
         { id, addSeconds },
       );
     },
-
-    /** GCODE_EMAIL_API reads the recipient from the registration itself. */
-    async sendJoinLinkEmail(
-      eventId: number,
-      participantId: number,
-      joinUrl: string,
-    ): Promise<void> {
-      const db = await source();
-      await db.call(
-        `BEGIN gcode_email_api.send_join_link_email(:eventId, :participantId, :joinUrl); END;`,
-        { eventId, participantId, joinUrl },
-      );
-    },
   };
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
 import type { SessionUser } from "@/server/auth/session";
+import { toTzStamp } from "@/server/db/timestamps";
 import { transaction, within } from "@/server/db/transaction";
 import { AppError } from "@/server/http/errors";
 import {
@@ -18,7 +19,17 @@ import {
   type QuestionsRepository,
 } from "@/server/modules/questions/questions.repository";
 import type { EventQuestion } from "@/server/modules/questions/questions.schemas";
-import { listQuestions } from "@/server/modules/questions/questions.service";
+import {
+  listQuestions,
+  replaceQuestions,
+  saveAdvancedConfiguration,
+  setAdvancedEnabled,
+} from "@/server/modules/questions/questions.service";
+import {
+  createRoundsRepository,
+  type RoundsRepository,
+} from "@/server/modules/rounds/rounds.repository";
+import { replaceRounds } from "@/server/modules/rounds/rounds.service";
 import {
   createEventsRepository,
   type EventsRepository,
@@ -73,6 +84,7 @@ export const eventsWriteService = {
     return transaction(async (tx) => {
       const events = createEventsRepository(within(tx));
       const questions = createQuestionsRepository(within(tx));
+      const rounds = createRoundsRepository(within(tx));
 
       const id = await events.create(
         {
@@ -82,7 +94,7 @@ export const eventsWriteService = {
         },
         { createdBy: actor(user), organizerId: user.userId },
       );
-      await saveChildren(events, questions, id, draft, null);
+      await saveChildren(events, questions, rounds, id, draft, null);
       return { id };
     });
   },
@@ -99,6 +111,7 @@ export const eventsWriteService = {
     return transaction(async (tx) => {
       const events = createEventsRepository(within(tx));
       const questions = createQuestionsRepository(within(tx));
+      const rounds = createRoundsRepository(within(tx));
 
       const saved = await events.getById(id);
       if (!saved) throw AppError.notFound("Event");
@@ -129,7 +142,7 @@ export const eventsWriteService = {
         },
         actor(user),
       );
-      await saveChildren(events, questions, id, draft, previous);
+      await saveChildren(events, questions, rounds, id, draft, previous);
       return { id };
     });
   },
@@ -231,9 +244,19 @@ function isLocalPreview(url: string): boolean {
   return /^(blob:|data:)/i.test(url);
 }
 
+// Timeline times keep their offset, as replace_timeline's JSON_TABLE did.
+function timelineTime(iso: string | null): string | null {
+  try {
+    return toTzStamp(iso);
+  } catch {
+    throw AppError.badRequest(`Invalid timeline time: ${iso}`);
+  }
+}
+
 async function saveChildren(
   events: EventsRepository,
   questions: QuestionsRepository,
+  rounds: RoundsRepository,
   id: number,
   draft: EventDetailData,
   previous: Previous | null,
@@ -242,22 +265,29 @@ async function saveChildren(
   const links = draft.socialLinks
     .filter((l) => l.url.trim() !== "")
     .map(({ platform, url }) => ({ platform, url }));
-  await events.replaceChildren(id, "social_links", JSON.stringify(links));
+  await events.replaceSocialLinks(id, links);
 
   const media = draft.mediaUrls
     .filter((url) => url.trim() !== "")
     .map((url, sortOrder) => ({ url, sortOrder }));
-  await events.replaceChildren(id, "media", JSON.stringify(media));
+  await events.replaceMedia(id, media);
 
-  await events.replaceChildren(
+  await events.replaceTimeline(
     id,
-    "timeline",
-    JSON.stringify(toTimelinePayload(draft)),
+    toTimelinePayload(draft).map((item) => ({
+      title: item.title,
+      description: item.description || null,
+      startTime: timelineTime(item.startTime),
+      endTime: timelineTime(item.endTime),
+      location: item.location,
+      dayLabel: item.dayLabel ?? null,
+      sortOrder: item.sortOrder,
+    })),
   );
 
   // TODO(rounds): rounds belong to the Rounds tab, not the event editor —
   // drop this once that page owns them.
-  await events.replaceRounds(id, JSON.stringify(toRoundsPayload(draft)));
+  await replaceRounds(rounds, id, toRoundsPayload(draft));
 
   // replace_questions deletes and recreates every question (and with them
   // submitted answers), so it only runs when the questions really changed.
@@ -267,7 +297,7 @@ async function saveChildren(
     JSON.stringify(questionsPayloadOf(previous.questions)) !==
       JSON.stringify(questionsPayload);
   if (questionsChanged)
-    await questions.replace(id, JSON.stringify(questionsPayload));
+    await replaceQuestions(questions, id, questionsPayload);
 
   await saveAdvancedQuestions(
     questions,
@@ -278,12 +308,13 @@ async function saveChildren(
   );
 
   // FAQs: write when there's something to save or something to clear.
+  // Numbered from 1, as replace_faqs's FOR ORDINALITY did.
   const faqs = draft.faqs
     .map((f) => ({ question: f.question.trim(), answer: f.answer.trim() }))
     .filter((f) => f.question && f.answer)
-    .map((f, sortOrder) => ({ ...f, sortOrder }));
+    .map((f, i) => ({ ...f, sortOrder: i + 1 }));
   if (faqs.length > 0 || (previous?.faqCount ?? 0) > 0) {
-    await events.replaceChildren(id, "faqs", JSON.stringify(faqs));
+    await events.replaceFaqs(id, faqs);
   }
 
   // Co-branding partners: nameless rows dropped, blank role defaults. Only
@@ -363,7 +394,7 @@ async function saveAdvancedQuestions(
 ): Promise<void> {
   const enabled = draft.advancedAdditionalQuestionsEnabled;
   if (!enabled && !wasAdvanced) return;
-  if (enabled && !wasAdvanced) await questions.setAdvancedEnabled(id, true);
+  if (enabled && !wasAdvanced) await setAdvancedEnabled(questions, id, true);
 
   const saved = await listQuestions(id, questions);
   const resetIds = (
@@ -389,11 +420,10 @@ async function saveAdvancedQuestions(
           })),
       };
     });
-  await questions.saveAdvancedConfiguration(
+  await saveAdvancedConfiguration(
+    questions,
     id,
-    JSON.stringify(
-      toAdvancedQuestionConfiguration({ ...draft, questions: configured }),
-    ),
+    toAdvancedQuestionConfiguration({ ...draft, questions: configured }),
   );
-  if (!enabled) await questions.setAdvancedEnabled(id, false);
+  if (!enabled) await setAdvancedEnabled(questions, id, false);
 }

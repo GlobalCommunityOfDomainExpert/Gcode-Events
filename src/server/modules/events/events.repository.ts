@@ -1,5 +1,6 @@
 import "server-only";
-import type { BindParams, CallParams, Row } from "@/infrastructure/database";
+import type { BindParams } from "@/infrastructure/database";
+import { TZ_STAMP } from "@/server/db/timestamps";
 import { standalone, type DbSource } from "@/server/db/transaction";
 import type { EventColumns } from "@/lib/event-draft/payloads";
 import type { ListEventsQuery } from "./events.schemas";
@@ -30,7 +31,7 @@ export interface EventSummaryRow {
   [key: string]: unknown;
 }
 
-// Columns of GCODE_EVENTS_API.get_event's cursor (lower-cased).
+// Columns of getById (the old GCODE_EVENTS_API.get_event cursor).
 export interface EventDetailRow extends EventSummaryRow {
   summary: string | null;
   description: string | null;
@@ -136,24 +137,51 @@ export function createEventsRepository(source: DbSource = standalone) {
       return { rows, total: rows[0]?.total_count ?? 0 };
     },
 
-    // Phase 1: still the PL/SQL query (GCODE_EVENTS_API.get_event).
+    // The query GCODE_EVENTS_API.get_event ran, plus the card image.
     async getById(id: number): Promise<EventDetailRow | null> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN gcode_events_api.get_event(:id, :rows); END;",
-        { id, rows: { out: "cursor" } },
+      return db.queryOne<EventDetailRow>(
+        `SELECT e.id, e.title AS event_name, e.event_type_id, e.mode_of_event_id,
+                e.status_id, e.summary, e.description, e.start_date, e.end_date,
+                e.registration_start, e.registration_deadline, e.city,
+                e.venue_address AS address, e.participation_link, e.max_attendees,
+                e.ticket_price, e.is_featured, e.certificate_offered,
+                e.cover_image_url, e.card_image_url, e.banner_image_url,
+                e.is_external, e.external_url, e.created_by, e.created_on,
+                e.updated_by, e.updated_on, TO_CHAR(e.organizer_id) AS organizer_id,
+                e.max_tickets_per_registration, e.duration_text, e.rating_mode,
+                e.audio_recording_enabled, e.age_category_requirement,
+                e.track_submission_enabled, e.member_names_enabled,
+                e.audio_recording_applies_to, e.stages_json, e.terms, e.eligibility,
+                e.attendee_label, e.attendee_description,
+                e.attendee_registration_enabled, e.participant_registration_enabled,
+                e.participant_label, e.participant_description, e.participant_price,
+                e.participant_capacity, e.participant_max_tickets_per_registration,
+                e.participant_registration_start, e.participant_registration_deadline,
+                (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+                  WHERE p.event_id = e.id AND p.active = 'Y'
+                    AND p.category = 'PARTICIPANT') AS participant_registered_count,
+                gu.full_name AS organizer_name, gu.email AS organizer_email,
+                et.name AS type_name, m.mode_name, s.status_code,
+                (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+                  WHERE p.event_id = e.id AND p.active = 'Y'
+                    AND p.category = 'ATTENDEE') AS registered_count,
+                (SELECT COUNT(*) FROM gcode_event_interest i
+                  WHERE i.event_id = e.id) AS interested_count,
+                (SELECT JSON_ARRAYAGG(ecm.category_id)
+                   FROM event_category_map ecm WHERE ecm.event_id = e.id) AS category_ids,
+                (SELECT JSON_ARRAYAGG(ec.category_name)
+                   FROM event_category_map ecm
+                   JOIN event_categories ec ON ec.id = ecm.category_id
+                  WHERE ecm.event_id = e.id) AS category_names
+           FROM events e
+           JOIN event_types et ON et.id = e.event_type_id
+           JOIN mode_of_events m ON m.id = e.mode_of_event_id
+           JOIN event_status s ON s.id = e.status_id
+           LEFT JOIN gcode_users gu ON gu.user_id = e.organizer_id
+          WHERE e.id = :id`,
+        { id },
       );
-      const row = (rows[0] as EventDetailRow | undefined) ?? null;
-      // get_event's cursor predates the card image; read it directly when
-      // the procedure doesn't return it.
-      if (row && !("card_image_url" in row)) {
-        const card = await db.queryOne<{ card_image_url: string | null }>(
-          "SELECT card_image_url FROM events WHERE id = :id",
-          { id },
-        );
-        row.card_image_url = card?.card_image_url ?? null;
-      }
-      return row;
     },
 
     async timeline(eventId: number): Promise<TimelineRow[]> {
@@ -315,42 +343,62 @@ export function createEventsRepository(source: DbSource = standalone) {
       );
     },
 
-    // ── Writes (still through GCODE_EVENTS_API where it exists) ───────────
+    // ── Writes ─────────────────────────────────────────────────────────
 
+    // Ported from GCODE_EVENTS_API.create_event: unset columns get the
+    // package's defaults, and the status defaults to DRAFT.
     async create(
       columns: EventColumns,
       extra: { createdBy: string; organizerId: string },
     ): Promise<number> {
       const db = await source();
-      const { params, binds } = eventParams(
-        {
+      const values: Record<string, unknown> = {
+        ...CREATE_DEFAULTS,
+        ...defined({
           ...columns,
           created_by: extra.createdBy,
           organizer_id: extra.organizerId,
-        },
-        CREATE_PARAMS,
-      );
+        }),
+      };
+      const { names, binds } = eventBinds(values, CREATE_COLUMNS);
+      const status = "status_id" in binds
+        ? ":status_id"
+        : "(SELECT id FROM event_status WHERE status_code = 'DRAFT')";
+      const cols = names.filter((n) => n !== "status_id");
       const out = await db.call<{ id: number }>(
-        `BEGIN gcode_events_api.create_event(${params}, p_id => :id); END;`,
+        `INSERT INTO events (${[...cols, "status_id", "created_on"].join(", ")})
+         VALUES (${[...cols.map(bindFor), status, "SYSTIMESTAMP"].join(", ")})
+         RETURNING id INTO :id`,
         { ...binds, id: { out: "number" } },
       );
       return out.id;
     },
 
-    // update_event leaves every NULL/omitted column unchanged (NVL).
+    // Ported from GCODE_EVENTS_API.update_event, which NVL'd every column:
+    // a null (or, being Oracle, an empty string) leaves the saved value.
+    // stages_json is cleared by sending "[]".
     async update(
       id: number,
       columns: Partial<EventColumns>,
       updatedBy: string,
     ): Promise<void> {
       const db = await source();
-      const { params, binds } = eventParams(
-        { ...columns, updated_by: updatedBy },
-        UPDATE_PARAMS,
-      );
-      await db.call(
-        `BEGIN gcode_events_api.update_event(p_id => :eventId, ${params}); END;`,
-        { ...binds, eventId: id },
+      const values = defined(columns);
+      const stages = values.stages_json;
+      delete values.stages_json;
+      const { names, binds } = eventBinds(values, UPDATE_COLUMNS);
+      const set = names.map((n) => `${n} = ${bindFor(n)}`);
+      if (typeof stages === "string") {
+        if (stages.slice(0, 20).trim() === "[]") set.push("stages_json = NULL");
+        else {
+          set.push("stages_json = :stages_json");
+          binds.stages_json = stages;
+        }
+      }
+      await db.execute(
+        `UPDATE events SET ${[...set, "updated_by = :updated_by", "updated_on = SYSTIMESTAMP"].join(", ")}
+          WHERE id = :eventId`,
+        { ...binds, updated_by: updatedBy, eventId: id },
       );
     },
 
@@ -380,30 +428,89 @@ export function createEventsRepository(source: DbSource = standalone) {
       );
     },
 
-    // Full-replace child collections: the procedure deletes the event's rows
-    // and re-inserts from a JSON array (keys as each procedure's JSON_TABLE).
-    async replaceChildren(
+    // Full-replace child collections, ported from GCODE_EVENTS_API's
+    // replace_timeline / _social_links / _media / _faqs. An empty list
+    // clears the collection.
+    async replaceTimeline(
       eventId: number,
-      kind: "timeline" | "social_links" | "media" | "faqs",
-      itemsJson: string,
+      items: {
+        title: string;
+        description: string | null;
+        startTime: string | null; // TO_TIMESTAMP_TZ form (toTzStamp)
+        endTime: string | null;
+        location: string | null;
+        dayLabel: string | null;
+        sortOrder: number | null;
+      }[],
     ): Promise<void> {
       const db = await source();
-      await db.call(
-        `BEGIN gcode_events_api.replace_${kind}(:eventId, :items); END;`,
-        { eventId, items: itemsJson },
-      );
+      await db.execute("DELETE FROM event_timeline WHERE event_id = :eventId", {
+        eventId,
+      });
+      for (const item of items) {
+        await db.execute(
+          `INSERT INTO event_timeline
+             (event_id, title, description, start_time, end_time, location,
+              sort_order, day_label)
+           VALUES (:eventId, :title, :description,
+                   TO_TIMESTAMP_TZ(:startTime, ${TZ_STAMP}),
+                   TO_TIMESTAMP_TZ(:endTime, ${TZ_STAMP}),
+                   :location, :sortOrder, :dayLabel)`,
+          { eventId, ...item },
+        );
+      }
     },
 
-    // Rounds move to their own module in the rounds step.
-    async replaceRounds(eventId: number, itemsJson: string): Promise<void> {
+    async replaceSocialLinks(
+      eventId: number,
+      items: { platform: string; url: string }[],
+    ): Promise<void> {
       const db = await source();
-      await db.call(
-        "BEGIN gcode_rounds_api.replace_rounds(:eventId, :items); END;",
-        {
-          eventId,
-          items: itemsJson,
-        },
+      await db.execute(
+        "DELETE FROM event_social_links WHERE event_id = :eventId",
+        { eventId },
       );
+      for (const item of items) {
+        await db.execute(
+          `INSERT INTO event_social_links (event_id, platform, url)
+           VALUES (:eventId, :platform, :url)`,
+          { eventId, ...item },
+        );
+      }
+    },
+
+    async replaceMedia(
+      eventId: number,
+      items: { url: string; sortOrder: number | null }[],
+    ): Promise<void> {
+      const db = await source();
+      await db.execute("DELETE FROM event_media WHERE event_id = :eventId", {
+        eventId,
+      });
+      for (const item of items) {
+        await db.execute(
+          `INSERT INTO event_media (event_id, url, sort_order)
+           VALUES (:eventId, :url, :sortOrder)`,
+          { eventId, ...item },
+        );
+      }
+    },
+
+    async replaceFaqs(
+      eventId: number,
+      items: { question: string; answer: string; sortOrder: number }[],
+    ): Promise<void> {
+      const db = await source();
+      await db.execute("DELETE FROM gcode_event_faqs WHERE event_id = :eventId", {
+        eventId,
+      });
+      for (const item of items) {
+        await db.execute(
+          `INSERT INTO gcode_event_faqs (event_id, question, answer, sort_order)
+           VALUES (:eventId, :question, :answer, :sortOrder)`,
+          { eventId, ...item },
+        );
+      }
     },
 
     async categoryIds(eventId: number): Promise<number[]> {
@@ -417,23 +524,21 @@ export function createEventsRepository(source: DbSource = standalone) {
 
     async assignCategory(eventId: number, categoryId: number): Promise<void> {
       const db = await source();
-      await db.call(
-        "BEGIN gcode_events_api.assign_category(:eventId, :categoryId); END;",
-        {
-          eventId,
-          categoryId,
-        },
+      await db.execute(
+        `MERGE INTO event_category_map t
+         USING (SELECT :eventId AS eid, :categoryId AS cid FROM dual) s
+            ON (t.event_id = s.eid AND t.category_id = s.cid)
+         WHEN NOT MATCHED THEN INSERT (event_id, category_id) VALUES (s.eid, s.cid)`,
+        { eventId, categoryId },
       );
     },
 
     async removeCategory(eventId: number, categoryId: number): Promise<void> {
       const db = await source();
-      await db.call(
-        "BEGIN gcode_events_api.remove_category(:eventId, :categoryId); END;",
-        {
-          eventId,
-          categoryId,
-        },
+      await db.execute(
+        `DELETE FROM event_category_map
+          WHERE event_id = :eventId AND category_id = :categoryId`,
+        { eventId, categoryId },
       );
     },
 
@@ -471,13 +576,12 @@ export function createEventsRepository(source: DbSource = standalone) {
 export const eventsRepository = createEventsRepository();
 export type EventsRepository = ReturnType<typeof createEventsRepository>;
 
-// ── create_event / update_event parameter binding ──────────────────────
-// The procedures take ~45 named parameters, all defaulted. Only columns the
-// caller actually set are passed, so the rest keep their defaults (create)
-// or saved values (update). Parameter names come from these allow-lists,
-// never from input, so nothing user-supplied reaches the SQL text.
+// ── create / update column binding ─────────────────────────────────────
+// Only columns the caller set are written: the rest keep their defaults
+// (create) or saved values (update). Column names come from these
+// allow-lists, never from input, so nothing user-supplied reaches the SQL.
 
-const SHARED_PARAMS = [
+const SHARED_COLUMNS = [
   "title",
   "event_type_id",
   "mode_of_event_id",
@@ -520,18 +624,32 @@ const SHARED_PARAMS = [
   "track_submission_enabled",
   "member_names_enabled",
   "audio_recording_applies_to",
-  "stages_json",
 ] as const;
-const CREATE_PARAMS = new Set<string>([...SHARED_PARAMS, "created_by"]);
-const UPDATE_PARAMS = new Set<string>([
-  ...SHARED_PARAMS,
-  "updated_by",
-  "rating_mode",
+const CREATE_COLUMNS = new Set<string>([
+  ...SHARED_COLUMNS,
+  "stages_json",
+  "created_by",
 ]);
+const UPDATE_COLUMNS = new Set<string>([...SHARED_COLUMNS, "rating_mode"]);
 
-// TIMESTAMP WITH TIME ZONE parameters: bound as Date so the instant is
-// exact (a string would be parsed with the session's NLS format).
-const DATE_PARAMS = new Set([
+// create_event's NVL defaults.
+const CREATE_DEFAULTS: Record<string, unknown> = {
+  ticket_price: 0,
+  is_featured: 0,
+  certificate_offered: 0,
+  is_external: 0,
+  attendee_registration_enabled: 1,
+  participant_registration_enabled: 0,
+  audio_recording_enabled: 1,
+  age_category_requirement: "OPTIONAL",
+  track_submission_enabled: 0,
+  member_names_enabled: 0,
+  audio_recording_applies_to: "PARTICIPANT",
+};
+
+// TIMESTAMP WITH TIME ZONE columns: bound as Date so the instant is exact
+// (a string would be parsed with the session's NLS format).
+const DATE_COLUMNS = new Set([
   "start_date",
   "end_date",
   "registration_start",
@@ -540,19 +658,32 @@ const DATE_PARAMS = new Set([
   "participant_registration_deadline",
 ]);
 
-function eventParams(
+const bindFor = (name: string) =>
+  name === "organizer_id" ? "TO_NUMBER(:organizer_id)" : `:${name}`;
+
+// The package NVL'd its parameters, and Oracle stores '' as NULL: both
+// mean "not given".
+function defined(columns: object): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(columns).filter(
+      ([, value]) => value !== undefined && value !== null && value !== "",
+    ),
+  );
+}
+
+function eventBinds(
   columns: Record<string, unknown>,
   allowed: Set<string>,
-): { params: string; binds: CallParams } {
+): { names: string[]; binds: BindParams } {
   const names: string[] = [];
-  const binds: CallParams = {};
+  const binds: BindParams = {};
   for (const [name, value] of Object.entries(columns)) {
-    if (value === undefined || !allowed.has(name)) continue;
-    names.push(`p_${name} => :${name}`);
+    if (!allowed.has(name)) continue;
+    names.push(name);
     binds[name] =
-      DATE_PARAMS.has(name) && typeof value === "string"
+      DATE_COLUMNS.has(name) && typeof value === "string"
         ? new Date(value)
-        : (value as CallParams[string]);
+        : (value as BindParams[string]);
   }
-  return { params: names.join(", "), binds };
+  return { names, binds };
 }

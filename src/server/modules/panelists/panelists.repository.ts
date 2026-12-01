@@ -1,21 +1,21 @@
 import "server-only";
-import type { Queryable, Row } from "@/infrastructure/database";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
-// Panelists through GCODE_PANELISTS_API (Phase 1). Its writes COMMIT
-// internally; the lookups are functions returning cursors.
+// Plain SQL for GCODE_EVENT_PANELISTS. The rules that used to live in
+// GCODE_PANELISTS_API are in panelists.service.ts; the package is no longer
+// used by events. Each write auto-commits, as the package's COMMITs did.
 
 export type PanelistRow = {
   id: number;
   event_id: number;
-  user_id: string | null; // TO_CHAR'd by the package
+  user_id: string | null;
   invited_email: string;
   status: string;
   invited_by: string | null;
   invited_on: Date;
   responded_on: Date | null;
-  panelist_role?: string | null;
-  invite_note?: string | null;
+  panelist_role: string | null;
+  invite_note: string | null;
 };
 
 export type PanelistInviteRow = {
@@ -25,131 +25,82 @@ export type PanelistInviteRow = {
   invited_email: string;
   status: string;
   invited_on: Date;
-  panelist_role?: string | null;
-  invite_note?: string | null;
-};
-
-// The role and note columns come from docs/sql/organizer-portal/01_tables.sql
-// and are not part of GCODE_PANELISTS_API. Everything here is best effort: a
-// database without the columns behaves as before (every invite is a judge's).
-let panelistTable: Promise<string | null> | undefined;
-
-async function tableOf(db: Queryable): Promise<string | null> {
-  panelistTable ??= db
-    .queryOne<{ table_name: string }>(
-      `SELECT table_name FROM user_tab_columns
-        WHERE column_name = 'PANELIST_ROLE'
-          AND table_name IN ('GCODE_EVENT_PANELISTS','EVENT_PANELISTS','GCODE_PANELISTS')
-        FETCH FIRST 1 ROWS ONLY`,
-    )
-    .then((r) => r?.table_name ?? null)
-    .catch(() => null);
-  return panelistTable;
-}
-
-type Extra = {
-  id: number;
   panelist_role: string | null;
   invite_note: string | null;
 };
-
-async function extrasWhere(
-  db: Queryable,
-  where: string,
-  binds: Record<string, number>,
-): Promise<Map<number, Extra>> {
-  const table = await tableOf(db);
-  if (!table) return new Map();
-  try {
-    const { rows } = await db.query<Extra>(
-      `SELECT id, panelist_role, invite_note FROM ${table} WHERE ${where}`,
-      binds,
-    );
-    return new Map(rows.map((r) => [Number(r.id), r]));
-  } catch {
-    return new Map();
-  }
-}
 
 export function createPanelistsRepository(source: DbSource = standalone) {
   return {
     async listByEvent(eventId: number): Promise<PanelistRow[]> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN :rows := gcode_panelists_api.list_panelists(:eventId); END;",
-        { eventId, rows: { out: "cursor" } },
+      const { rows } = await db.query<PanelistRow>(
+        `SELECT id, event_id, TO_CHAR(user_id) AS user_id, invited_email,
+                status, invited_by, invited_on, responded_on,
+                panelist_role, invite_note
+           FROM gcode_event_panelists
+          WHERE event_id = :eventId
+          ORDER BY invited_on DESC`,
+        { eventId },
       );
-      const extras = await extrasWhere(db, "event_id = :eventId", { eventId });
-      return (rows as PanelistRow[]).map((r) => ({
-        ...r,
-        panelist_role: extras.get(r.id)?.panelist_role ?? null,
-        invite_note: extras.get(r.id)?.invite_note ?? null,
-      }));
+      return rows.map((r) => ({ ...r, id: Number(r.id) }));
     },
 
     async getInvite(id: number): Promise<PanelistInviteRow | null> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN :rows := gcode_panelists_api.get_panelist(:id); END;",
-        { id, rows: { out: "cursor" } },
+      const row = await db.queryOne<PanelistInviteRow>(
+        `SELECT p.id, p.event_id, e.title AS event_title, p.invited_email,
+                p.status, p.invited_on, p.panelist_role, p.invite_note
+           FROM gcode_event_panelists p
+           JOIN events e ON e.id = p.event_id
+          WHERE p.id = :id`,
+        { id },
       );
-      const row = rows[0] as PanelistInviteRow | undefined;
-      if (!row) return null;
-      const extra = (await extrasWhere(db, "id = :id", { id })).get(id);
-      return {
-        ...row,
-        panelist_role: extra?.panelist_role ?? null,
-        invite_note: extra?.invite_note ?? null,
-      };
+      return row && { ...row, id: Number(row.id) };
     },
 
-    // Emails the invite (best effort — the row is kept if mail fails).
-    async invite(
-      eventId: number,
-      email: string,
-      invitedBy: string,
-      extra?: { role?: string; note?: string },
-    ): Promise<number> {
+    async findEventTitle(eventId: number): Promise<string | null> {
+      const db = await source();
+      const row = await db.queryOne<{ title: string }>(
+        "SELECT title FROM events WHERE id = :eventId",
+        { eventId },
+      );
+      return row?.title ?? null;
+    },
+
+    async insert(p: {
+      eventId: number;
+      email: string;
+      invitedBy: string;
+      role: string | null;
+      note: string | null;
+    }): Promise<number> {
       const db = await source();
       const out = await db.call<{ id: number }>(
-        `BEGIN gcode_panelists_api.invite_panelist(
-           p_event_id => :eventId, p_email => :email,
-           p_invited_by => :invitedBy, p_id => :id); END;`,
-        { eventId, email, invitedBy, id: { out: "number" } },
+        `INSERT INTO gcode_event_panelists
+           (event_id, invited_email, invited_by, panelist_role, invite_note)
+         VALUES (:eventId, :email, :invitedBy, :role, :note)
+         RETURNING id INTO :id`,
+        { ...p, id: { out: "number" } },
       );
-      if (extra?.role || extra?.note) {
-        const table = await tableOf(db);
-        if (table) {
-          try {
-            await db.execute(
-              `UPDATE ${table} SET panelist_role = :role, invite_note = :note WHERE id = :id`,
-              {
-                role: extra.role ?? "JUDGE",
-                note: extra.note ?? null,
-                id: out.id,
-              },
-            );
-          } catch {
-            // The invite exists; only the role could not be saved.
-          }
-        }
-      }
       return out.id;
     },
 
-    async respond(id: number, userId: string, status: string): Promise<void> {
+    // False when there's no such invite.
+    async respond(id: number, userId: string, status: string): Promise<boolean> {
       const db = await source();
-      await db.call(
-        `BEGIN gcode_panelists_api.respond_to_invite(
-           p_panelist_id => :id, p_user_id => TO_NUMBER(:userId),
-           p_status => :status); END;`,
+      const updated = await db.execute(
+        `UPDATE gcode_event_panelists
+            SET status = :status, user_id = TO_NUMBER(:userId),
+                responded_on = SYSTIMESTAMP
+          WHERE id = :id`,
         { id, userId, status },
       );
+      return updated > 0;
     },
 
     async remove(id: number): Promise<void> {
       const db = await source();
-      await db.call("BEGIN gcode_panelists_api.remove_panelist(:id); END;", {
+      await db.execute("DELETE FROM gcode_event_panelists WHERE id = :id", {
         id,
       });
     },

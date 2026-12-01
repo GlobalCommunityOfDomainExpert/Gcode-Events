@@ -244,11 +244,33 @@ export function toQuestionsPayload(
     }));
 }
 
-export function toAdvancedQuestionConfiguration(data: EventDetailData) {
+// A follow-up choice in the advanced configuration tree.
+export interface AdvancedConfigNode {
+  id: number | null;
+  label?: string | null;
+  sortOrder?: number | null;
+  enabled?: boolean;
+  required?: boolean;
+  options?: AdvancedConfigNode[];
+}
+
+// One CHECKBOX choice and the follow-up under it.
+export interface AdvancedConfigRoot {
+  questionId: number | null;
+  sourceOptionId: number | null;
+  enabled?: boolean;
+  required?: boolean;
+  allowOther?: boolean;
+  options?: AdvancedConfigNode[];
+}
+
+export function toAdvancedQuestionConfiguration(
+  data: EventDetailData,
+): AdvancedConfigRoot[] {
   const toNode = (
     option: EventDetailData["questions"][number]["options"][number],
     sortOrder: number,
-  ): Record<string, unknown> => ({
+  ): AdvancedConfigNode => ({
     id: option.id,
     label: option.label,
     sortOrder,

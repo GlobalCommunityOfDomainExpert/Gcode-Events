@@ -1,6 +1,7 @@
 import "server-only";
 import type { SessionUser } from "@/server/auth/session";
 import { AppError } from "@/server/http/errors";
+import * as node from "./cashfree.service";
 import { paymentsRepository as repo } from "./payments.repository";
 import type {
   CreatePaymentOrderBody,
@@ -9,15 +10,24 @@ import type {
   PaymentVerification,
 } from "./payments.schemas";
 
-// The package enforces every registration rule (window, capacity, already
-// registered, verified email, phone) and raises readable ORA-20xxx
-// messages, which route() passes through as 400s.
+// Two interchangeable paths over the same order table:
+//   PAYMENTS_DRIVER=node  cashfree.service.ts — Node calls Cashfree (keys in
+//                         env, see src/infrastructure/payments/cashfree.ts)
+//   anything else         GCODE_CASHFREE_PAYMENTS_API (keys in
+//                         GCODE_APP_SECRETS), the default until the Node path
+//                         has been tested with real money.
+// Both enforce every registration rule (window, capacity, already
+// registered, verified email, phone) with the same messages, which reach
+// the user as 400s.
+const nodePath = () => process.env.PAYMENTS_DRIVER === "node";
+
 export const paymentsService = {
   async createOrder(
     eventId: number,
     body: CreatePaymentOrderBody,
     user: SessionUser | null,
   ): Promise<PaymentOrderResult> {
+    if (nodePath()) return node.createOrder(eventId, body, user);
     // Identity from the session when signed in; the body only for guests.
     const who = user
       ? { userId: user.userId }
@@ -50,6 +60,7 @@ export const paymentsService = {
   },
 
   async verify(orderId: string): Promise<PaymentVerification> {
+    if (nodePath()) return node.verifyOrder(orderId);
     const out = await repo.verifyOrder(orderId);
     return {
       status: out.status as PaymentStatus,
@@ -57,9 +68,9 @@ export const paymentsService = {
     };
   },
 
-  // Cashfree's server-to-server notification; the package checks the
-  // signature and re-reads the order from Cashfree.
+  // Cashfree's server-to-server notification: the signature is checked and
+  // the order re-read from Cashfree.
   processWebhook(input: Parameters<typeof repo.processWebhook>[0]) {
-    return repo.processWebhook(input);
+    return nodePath() ? node.processWebhook(input) : repo.processWebhook(input);
   },
 };

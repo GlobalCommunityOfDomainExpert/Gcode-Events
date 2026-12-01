@@ -233,31 +233,6 @@ function authRepository(db: Queryable) {
         },
       );
     },
-
-    // ── Email (still APEX_MAIL via GCODE_EMAIL_API, shared with the other
-    // app; moves to src/infrastructure/email in Phase 2) ─────────────────
-
-    async sendOtpEmail(
-      email: string,
-      fullName: string,
-      otp: string,
-    ): Promise<void> {
-      await db.call(
-        "BEGIN gcode_email_api.send_otp_email(:email, :fullName, :otp); END;",
-        { email, fullName, otp },
-      );
-    },
-
-    async sendResetEmail(
-      email: string,
-      fullName: string,
-      link: string,
-    ): Promise<void> {
-      await db.call(
-        "BEGIN gcode_email_api.send_reset_email(:email, :fullName, :link); END;",
-        { email, fullName, link },
-      );
-    },
   };
 }
 

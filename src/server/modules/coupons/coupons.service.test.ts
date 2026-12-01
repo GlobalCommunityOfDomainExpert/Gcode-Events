@@ -26,11 +26,17 @@ beforeEach(() => {
     "getEventId",
     "create",
     "deactivate",
-    "quote",
+    "findUserEmail",
+    "findForCheck",
+    "hasRedeemed",
+    "unitPrice",
   ])
     repo[n] = vi.fn(async () => null);
   repo.create.mockResolvedValue(7);
   repo.getEventId.mockResolvedValue(10);
+  repo.findUserEmail.mockResolvedValue("ada@x.com");
+  repo.hasRedeemed.mockResolvedValue(false);
+  repo.unitPrice.mockResolvedValue(100);
   events.exists.mockResolvedValue(true);
 });
 
@@ -82,9 +88,13 @@ describe("create", () => {
   };
 
   it("records the creator from the session and converts dates", async () => {
-    await expect(svc.create(10, body, admin)).resolves.toEqual({ id: 7 });
+    await expect(
+      svc.create(10, { ...body, code: "early10" }, admin),
+    ).resolves.toEqual({ id: 7 });
     expect(repo.create).toHaveBeenCalledWith(
       expect.objectContaining({
+        code: "EARLY10",
+        discountType: "PERCENT",
         createdBy: admin.userId,
         validFrom: "2026-10-22T18:30:00",
         validTo: "2026-10-24T18:30:00",
@@ -119,18 +129,24 @@ it("deactivate 404s for an unknown coupon", async () => {
 });
 
 describe("quote", () => {
-  const ok = {
-    couponId: 3,
-    discountType: "FIXED",
-    discountValue: 50,
-    originalAmount: 200,
-    finalAmount: 150,
-    errorCode: null,
-  };
-  const body = { code: "X", quantity: 2, category: "ATTENDEE" as const };
+  const coupon = (over = {}) => ({
+    id: 3,
+    discount_type: "FIXED",
+    discount_value: 50,
+    is_active: 1,
+    not_yet_valid: 0,
+    expired: 0,
+    max_redemptions: null,
+    redemption_count: 0,
+    ...over,
+  });
+  const body = { code: "x", quantity: 2, category: "ATTENDEE" as const };
+
+  beforeEach(() => {
+    repo.findForCheck.mockResolvedValue(coupon());
+  });
 
   it("prices for the signed-in account, ignoring a body email", async () => {
-    repo.quote.mockResolvedValue(ok);
     await expect(
       svc.quote(10, { ...body, email: "other@x.com" }, admin),
     ).resolves.toEqual({
@@ -140,26 +156,93 @@ describe("quote", () => {
       originalAmount: 200,
       finalAmount: 150,
     });
-    const input = repo.quote.mock.calls[0][0];
-    expect(input.userId).toBe(admin.userId);
-    expect(input).not.toHaveProperty("email");
+    expect(repo.findUserEmail).toHaveBeenCalledWith(admin.userId);
+    expect(repo.findForCheck).toHaveBeenCalledWith(10, "X");
+    expect(repo.hasRedeemed).toHaveBeenCalledWith(3, "ada@x.com");
+    expect(repo.unitPrice).toHaveBeenCalledWith(10, "ATTENDEE");
   });
 
   it("needs an email from a guest", async () => {
     await expect(svc.quote(10, body, null)).rejects.toMatchObject({
       code: "BAD_REQUEST",
+      message: "Enter your email to apply a coupon.",
     });
-    repo.quote.mockResolvedValue(ok);
     await svc.quote(10, { ...body, email: "g@x.com" }, null);
-    expect(repo.quote.mock.calls[0][0].email).toBe("g@x.com");
+    expect(repo.hasRedeemed).toHaveBeenCalledWith(3, "g@x.com");
+    expect(repo.findUserEmail).not.toHaveBeenCalled();
   });
 
-  it("explains why a code can't be used", async () => {
-    repo.quote.mockResolvedValue({ ...ok, errorCode: "ALREADY_USED" });
+  it.each([
+    ["NOT_FOUND", null, "This coupon code isn't valid for this event."],
+    ["INACTIVE", { is_active: 0 }, "This coupon is no longer active."],
+    ["NOT_YET_VALID", { not_yet_valid: 1 }, "This coupon isn't active yet."],
+    ["EXPIRED", { expired: 1 }, "This coupon has expired."],
+    [
+      "EXHAUSTED",
+      { max_redemptions: 5, redemption_count: 5 },
+      "This coupon has been fully redeemed.",
+    ],
+  ])("rejects %s", async (reason, over, message) => {
+    repo.findForCheck.mockResolvedValue(over === null ? null : coupon(over));
+    await expect(svc.quote(10, body, admin)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message,
+      details: { reason },
+    });
+  });
+
+  it("checks in the package's order: inactive beats expired", async () => {
+    repo.findForCheck.mockResolvedValue(coupon({ is_active: 0, expired: 1 }));
+    await expect(svc.quote(10, body, admin)).rejects.toMatchObject({
+      details: { reason: "INACTIVE" },
+    });
+  });
+
+  it("rejects a coupon this email already used", async () => {
+    repo.hasRedeemed.mockResolvedValue(true);
     await expect(svc.quote(10, body, admin)).rejects.toMatchObject({
       code: "BAD_REQUEST",
       message: "You've already used this coupon.",
       details: { reason: "ALREADY_USED" },
     });
+    expect(repo.unitPrice).not.toHaveBeenCalled();
+  });
+
+  it("applies a percent discount without float noise", async () => {
+    repo.unitPrice.mockResolvedValue(999);
+    repo.findForCheck.mockResolvedValue(
+      coupon({ discount_type: "PERCENT", discount_value: 15 }),
+    );
+    await expect(
+      svc.quote(10, { ...body, quantity: 1 }, admin),
+    ).resolves.toMatchObject({ originalAmount: 999, finalAmount: 849.15 });
+  });
+
+  it("keeps real fractions of a paisa, as Oracle does", async () => {
+    repo.unitPrice.mockResolvedValue(999);
+    repo.findForCheck.mockResolvedValue(
+      coupon({ discount_type: "PERCENT", discount_value: 12.5 }),
+    );
+    await expect(
+      svc.quote(10, { ...body, quantity: 1 }, admin),
+    ).resolves.toMatchObject({ finalAmount: 874.125 });
+  });
+
+  it("never goes below zero, and treats an unset price as free", async () => {
+    repo.findForCheck.mockResolvedValue(coupon({ discount_value: 500 }));
+    await expect(svc.quote(10, body, admin)).resolves.toMatchObject({
+      originalAmount: 200,
+      finalAmount: 0,
+    });
+    repo.unitPrice.mockResolvedValue(null);
+    await expect(svc.quote(10, body, admin)).resolves.toMatchObject({
+      originalAmount: 0,
+      finalAmount: 0,
+    });
+  });
+
+  it("prices participants by category", async () => {
+    await svc.quote(10, { ...body, category: "PARTICIPANT" }, admin);
+    expect(repo.unitPrice).toHaveBeenCalledWith(10, "PARTICIPANT");
   });
 });

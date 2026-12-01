@@ -11,6 +11,7 @@ const questions = vi.hoisted(
   () => ({}) as Record<string, ReturnType<typeof vi.fn>>,
 );
 const savedQuestions = vi.hoisted(() => ({ value: [] as unknown[] }));
+const rounds = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("@/server/db/transaction", () => ({
   transaction: async (work: (tx: unknown) => unknown) => work({}),
@@ -22,8 +23,25 @@ vi.mock("./events.repository", () => ({
 vi.mock("@/server/modules/questions/questions.repository", () => ({
   createQuestionsRepository: () => questions,
 }));
-vi.mock("@/server/modules/questions/questions.service", () => ({
-  listQuestions: async () => savedQuestions.value,
+// The service functions take the repository first; record the rest on the
+// fake repository so the assertions read the same as before.
+vi.mock("@/server/modules/questions/questions.service", () => {
+  const forward =
+    (name: string) =>
+    (_repo: unknown, ...args: unknown[]) =>
+      (questions[name] as unknown as (...a: unknown[]) => unknown)(...args);
+  return {
+    listQuestions: async () => savedQuestions.value,
+    replaceQuestions: forward("replace"),
+    setAdvancedEnabled: forward("setAdvancedEnabled"),
+    saveAdvancedConfiguration: forward("saveAdvancedConfiguration"),
+  };
+});
+vi.mock("@/server/modules/rounds/rounds.repository", () => ({
+  createRoundsRepository: () => ({}),
+}));
+vi.mock("@/server/modules/rounds/rounds.service", () => ({
+  replaceRounds: rounds.replace,
 }));
 
 const { eventsWriteService } = await import("./events.write.service");
@@ -45,8 +63,10 @@ function resetFakes() {
     "delete",
     "exists",
     "getById",
-    "replaceChildren",
-    "replaceRounds",
+    "replaceSocialLinks",
+    "replaceMedia",
+    "replaceTimeline",
+    "replaceFaqs",
     "categoryIds",
     "assignCategory",
     "removeCategory",
@@ -77,8 +97,14 @@ function resetFakes() {
   savedQuestions.value = [];
 }
 
-const childCall = (kind: string) =>
-  events.replaceChildren.mock.calls.find((c) => c[1] === kind);
+// The items a child collection was last replaced with, or undefined.
+const CHILD: Record<string, string> = {
+  social_links: "replaceSocialLinks",
+  media: "replaceMedia",
+  timeline: "replaceTimeline",
+  faqs: "replaceFaqs",
+};
+const childItems = (kind: string) => events[CHILD[kind]].mock.calls[0]?.[1];
 
 beforeEach(resetFakes);
 
@@ -122,21 +148,21 @@ describe("create", () => {
       },
       admin,
     );
-    expect(JSON.parse(childCall("social_links")![2])).toEqual([
+    expect(childItems("social_links")).toEqual([
       { platform: "x", url: "https://x.com/a" },
     ]);
-    expect(JSON.parse(childCall("media")![2])).toEqual([
+    expect(childItems("media")).toEqual([
       { url: "https://a/1.png", sortOrder: 0 },
     ]);
-    expect(childCall("timeline")).toBeDefined();
-    expect(events.replaceRounds).toHaveBeenCalled();
+    expect(childItems("timeline")).toBeDefined();
+    expect(rounds.replace).toHaveBeenCalledWith(expect.anything(), 42, []);
     expect(questions.replace).toHaveBeenCalled(); // always on create
     expect(events.assignCategory.mock.calls).toEqual([
       [42, 1],
       [42, 2],
     ]);
     // No FAQs now and none before → nothing to write or clear.
-    expect(childCall("faqs")).toBeUndefined();
+    expect(childItems("faqs")).toBeUndefined();
   });
 
   it("writes stages for any event mode, with a multi-date day's end date", async () => {
@@ -290,7 +316,7 @@ describe("update", () => {
       { draft: draft({ questions: [edited] as never }) },
       admin,
     );
-    expect(JSON.parse(questions.replace.mock.calls[0][1])[0].prompt).toBe(
+    expect(questions.replace.mock.calls[0][1][0].prompt).toBe(
       "Hoodie size?",
     );
   });
@@ -309,7 +335,7 @@ describe("update", () => {
   it("clears FAQs that were removed", async () => {
     events.faqCount.mockResolvedValue(2);
     await eventsWriteService.update(5, { draft: draft({ faqs: [] }) }, admin);
-    expect(JSON.parse(childCall("faqs")![2])).toEqual([]);
+    expect(childItems("faqs")).toEqual([]);
   });
 
   it("clears saved stages with the '[]' marker", async () => {
@@ -381,9 +407,7 @@ describe("update", () => {
       admin,
     );
     expect(questions.setAdvancedEnabled).toHaveBeenCalledWith(5, true);
-    const [config] = JSON.parse(
-      questions.saveAdvancedConfiguration.mock.calls[0][1],
-    );
+    const [config] = questions.saveAdvancedConfiguration.mock.calls[0][1];
     expect(config).toMatchObject({
       questionId: 900,
       sourceOptionId: 901,

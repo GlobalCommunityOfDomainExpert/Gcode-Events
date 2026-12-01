@@ -1,10 +1,11 @@
 import "server-only";
-import type { Row } from "@/infrastructure/database";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
-// Coupons. Writes go through GCODE_COUPONS_API (Phase 1); none of its
-// procedures commit, so standalone calls rely on autocommit. Redemption
-// happens inside GCODE_CASHFREE_PAYMENTS_API.create_order, not here.
+// Plain SQL for GCODE_COUPONS. The rules that used to live in
+// GCODE_COUPONS_API are in coupons.service.ts; the package is no longer used
+// by events' own code (GCODE_CASHFREE_PAYMENTS_API still calls it
+// internally until payments is ported). Redemption happens inside
+// create_order / the webhook, not here.
 
 export type CouponRow = {
   id: number;
@@ -34,13 +35,17 @@ export interface CreateCouponInput {
   createdBy: string;
 }
 
-export type CouponQuoteRow = {
-  couponId: number | null;
-  discountType: string | null;
-  discountValue: number | null;
-  originalAmount: number | null;
-  finalAmount: number | null;
-  errorCode: string | null;
+// A coupon as validation sees it. The window flags are worked out against
+// the database clock, as the package did.
+export type CouponCheckRow = {
+  id: number;
+  discount_type: string;
+  discount_value: number;
+  is_active: number;
+  not_yet_valid: number;
+  expired: number;
+  max_redemptions: number | null;
+  redemption_count: number;
 };
 
 const UTC_STAMP = `'YYYY-MM-DD"T"HH24:MI:SS'`;
@@ -49,11 +54,24 @@ export function createCouponsRepository(source: DbSource = standalone) {
   return {
     async listByEvent(eventId: number): Promise<CouponRow[]> {
       const db = await source();
-      const { rows } = await db.call<{ rows: Row[] }>(
-        "BEGIN gcode_coupons_api.list_coupons_for_event(:eventId, :rows); END;",
-        { eventId, rows: { out: "cursor" } },
+      const { rows } = await db.query<CouponRow>(
+        `SELECT c.id, c.event_id, c.code, c.discount_type, c.discount_value,
+                c.max_redemptions, c.redemption_count, c.valid_from, c.valid_to,
+                c.is_active, c.created_on,
+                CASE
+                  WHEN c.is_active = 0 THEN 'INACTIVE'
+                  WHEN c.valid_to IS NOT NULL AND c.valid_to < SYSTIMESTAMP THEN 'EXPIRED'
+                  WHEN c.valid_from IS NOT NULL AND c.valid_from > SYSTIMESTAMP THEN 'SCHEDULED'
+                  WHEN c.max_redemptions IS NOT NULL
+                   AND c.redemption_count >= c.max_redemptions THEN 'EXHAUSTED'
+                  ELSE 'ACTIVE'
+                END AS computed_status
+           FROM gcode_coupons c
+          WHERE c.event_id = :eventId
+          ORDER BY c.created_on DESC`,
+        { eventId },
       );
-      return rows as CouponRow[];
+      return rows;
     },
 
     async getEventId(id: number): Promise<number | null> {
@@ -68,14 +86,15 @@ export function createCouponsRepository(source: DbSource = standalone) {
     async create(input: CreateCouponInput): Promise<number> {
       const db = await source();
       const out = await db.call<{ id: number }>(
-        `BEGIN gcode_coupons_api.create_coupon(
-           p_event_id => :eventId, p_code => :code,
-           p_discount_type => :discountType, p_discount_value => :discountValue,
-           p_max_redemptions => :maxRedemptions,
-           p_valid_from => TO_TIMESTAMP(:validFrom, ${UTC_STAMP}),
-           p_valid_to => TO_TIMESTAMP(:validTo, ${UTC_STAMP}),
-           p_created_by => TO_NUMBER(:createdBy),
-           p_coupon_id => :id); END;`,
+        `INSERT INTO gcode_coupons (
+           event_id, code, discount_type, discount_value,
+           max_redemptions, valid_from, valid_to, created_by)
+         VALUES (
+           :eventId, :code, :discountType, :discountValue, :maxRedemptions,
+           TO_TIMESTAMP(:validFrom, ${UTC_STAMP}),
+           TO_TIMESTAMP(:validTo, ${UTC_STAMP}),
+           TO_NUMBER(:createdBy))
+         RETURNING id INTO :id`,
         { ...input, id: { out: "number" } },
       );
       return out.id;
@@ -83,46 +102,57 @@ export function createCouponsRepository(source: DbSource = standalone) {
 
     async deactivate(id: number): Promise<void> {
       const db = await source();
-      await db.call("BEGIN gcode_coupons_api.deactivate_coupon(:id); END;", {
+      await db.execute("UPDATE gcode_coupons SET is_active = 0 WHERE id = :id", {
         id,
       });
     },
 
-    // Signed in → userId (the package looks up the account's email);
-    // guest → email.
-    async quote(input: {
-      eventId: number;
-      code: string;
-      category: string;
-      quantity: number;
-      userId?: string;
-      email?: string;
-    }): Promise<CouponQuoteRow> {
+    async findUserEmail(userId: string): Promise<string | null> {
       const db = await source();
-      return db.call<CouponQuoteRow>(
-        `BEGIN gcode_coupons_api.validate_coupon(
-           p_event_id => :eventId, p_code => :code, p_email => :email,
-           p_category => :category, p_quantity => :quantity,
-           p_user_id => TO_NUMBER(:userId),
-           p_coupon_id => :couponId, p_discount_type => :discountType,
-           p_discount_value => :discountValue,
-           p_original_amount => :originalAmount,
-           p_final_amount => :finalAmount, p_error_code => :errorCode); END;`,
-        {
-          eventId: input.eventId,
-          code: input.code,
-          email: input.email ?? null,
-          category: input.category,
-          quantity: input.quantity,
-          userId: input.userId ?? null,
-          couponId: { out: "number" },
-          discountType: { out: "string" },
-          discountValue: { out: "number" },
-          originalAmount: { out: "number" },
-          finalAmount: { out: "number" },
-          errorCode: { out: "string" },
-        },
+      const row = await db.queryOne<{ email: string }>(
+        "SELECT email FROM gcode_users WHERE user_id = TO_NUMBER(:userId)",
+        { userId },
       );
+      return row?.email ?? null;
+    },
+
+    // `code` must already be upper-cased (codes are stored that way).
+    async findForCheck(eventId: number, code: string): Promise<CouponCheckRow | null> {
+      const db = await source();
+      return db.queryOne<CouponCheckRow>(
+        `SELECT id, discount_type, discount_value, is_active,
+                CASE WHEN valid_from IS NOT NULL AND valid_from > SYSTIMESTAMP
+                     THEN 1 ELSE 0 END AS not_yet_valid,
+                CASE WHEN valid_to IS NOT NULL AND valid_to < SYSTIMESTAMP
+                     THEN 1 ELSE 0 END AS expired,
+                max_redemptions, redemption_count
+           FROM gcode_coupons
+          WHERE event_id = :eventId AND code = :code`,
+        { eventId, code },
+      );
+    },
+
+    async hasRedeemed(couponId: number, email: string): Promise<boolean> {
+      const db = await source();
+      const row = await db.queryOne(
+        `SELECT 1 AS found FROM gcode_coupon_redemptions
+          WHERE coupon_id = :couponId AND LOWER(email) = LOWER(:email)
+          FETCH FIRST 1 ROW ONLY`,
+        { couponId, email },
+      );
+      return row !== null;
+    },
+
+    // The event's price for one ticket of the category; null when unset.
+    async unitPrice(eventId: number, category: string): Promise<number | null> {
+      const db = await source();
+      const row = await db.queryOne<{ price: number | null }>(
+        `SELECT CASE WHEN :category = 'PARTICIPANT' THEN participant_price
+                     ELSE ticket_price END AS price
+           FROM events WHERE id = :eventId`,
+        { eventId, category },
+      );
+      return row?.price ?? null;
     },
   };
 }

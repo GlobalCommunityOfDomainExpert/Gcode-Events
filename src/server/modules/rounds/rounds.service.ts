@@ -1,13 +1,20 @@
 import "server-only";
+import { getMailer } from "@/infrastructure/email";
 import type { SessionUser } from "@/server/auth/session";
+import { roundShortlistEmail } from "@/server/email/round-shortlist";
+import { toTzStamp } from "@/server/db/timestamps";
+import { transaction, within } from "@/server/db/transaction";
 import { AppError } from "@/server/http/errors";
 import { eventsRepository } from "@/server/modules/events/events.repository";
 import { assertEventStaff } from "@/server/modules/panelists/panelists.service";
 import { participantsRepository } from "@/server/modules/participants/participants.repository";
 import {
+  createRoundsRepository,
   roundsRepository as repo,
   type DecisionRow,
   type RoundRow,
+  type RoundsRepository,
+  type RoundWrite,
   type ScoreRow,
 } from "./rounds.repository";
 import type {
@@ -85,6 +92,63 @@ function toScore(row: ScoreRow): RoundScore {
   };
 }
 
+// Round times keep their offset, as GCODE_ROUNDS_API's JSON_TABLE did.
+export function toRoundTime(iso: string | null): string | null {
+  try {
+    return toTzStamp(iso);
+  } catch {
+    throw AppError.badRequest(`Invalid round time: ${iso}`);
+  }
+}
+
+/**
+ * Ported from GCODE_ROUNDS_API.replace_rounds: the editor's whole list.
+ * Rounds and criteria with an id (of this event / round) are updated in
+ * place, the rest inserted; ones left out are deleted unless they already
+ * have history. Pass a repository bound to the caller's transaction (the
+ * event save) or the standalone one.
+ */
+export async function replaceRounds(
+  rounds: RoundsRepository,
+  eventId: number,
+  items: ReplaceRoundsBody,
+): Promise<void> {
+  const keptRounds: number[] = [];
+  for (const item of items) {
+    const write: RoundWrite = {
+      sortOrder: item.sortOrder,
+      name: item.name,
+      description: item.description || null,
+      mode: item.mode,
+      shortlistCount: item.shortlistCount,
+      startTime: toRoundTime(item.startTime),
+      endTime: toRoundTime(item.endTime),
+      judgeWeight: item.judgeWeight,
+      audienceWeight: item.audienceWeight,
+      judgeScoringEnabled: item.judgeScoringEnabled ?? "N",
+      audienceScoringEnabled: item.audienceScoringEnabled ?? "N",
+    };
+    const roundId =
+      item.id !== null && (await rounds.updateRound(eventId, item.id, write))
+        ? item.id
+        : await rounds.insertRound(eventId, write);
+    keptRounds.push(roundId);
+
+    const keptCriteria: number[] = [];
+    for (const [index, c] of item.rubric.entries()) {
+      // 1-based, as the package's FOR ORDINALITY numbered them.
+      const criterion = { sortOrder: index + 1, label: c.label, maxScore: c.maxScore };
+      const criterionId =
+        c.id !== null && (await rounds.updateCriterion(roundId, c.id, criterion))
+          ? c.id
+          : await rounds.insertCriterion(roundId, criterion);
+      keptCriteria.push(criterionId);
+    }
+    await rounds.deleteCriteriaExcept(roundId, keptCriteria);
+  }
+  await rounds.deleteRoundsExcept(eventId, keptRounds);
+}
+
 async function assertEventExists(eventId: number) {
   if (!(await eventsRepository.exists(eventId)))
     throw AppError.notFound("Event");
@@ -102,6 +166,34 @@ async function loadContext(participantId: number, roundId: number) {
   return { participant, round: toEventRound(round) };
 }
 
+// Best effort: the decision stands even if the mail can't go out. (In the
+// package a failed send rolled the decision back.)
+async function sendShortlistEmail(
+  eventId: number,
+  participantId: number,
+  roundName: string,
+) {
+  try {
+    const [to, eventTitle] = await Promise.all([
+      repo.shortlistRecipient(participantId),
+      repo.eventTitle(eventId),
+    ]);
+    if (!to?.email || eventTitle === null) return;
+    const mailer = await getMailer();
+    await mailer.send(
+      roundShortlistEmail({
+        to: to.email,
+        fullName: to.full_name,
+        eventId,
+        eventTitle,
+        roundName,
+      }),
+    );
+  } catch (err) {
+    console.error("[rounds] shortlist email failed", participantId, err);
+  }
+}
+
 export const roundsService = {
   async list(eventId: number) {
     return (await repo.listRounds(eventId)).map(toEventRound);
@@ -109,7 +201,9 @@ export const roundsService = {
 
   async replace(eventId: number, body: ReplaceRoundsBody) {
     await assertEventExists(eventId);
-    await repo.replaceRounds(eventId, JSON.stringify(body));
+    await transaction((tx) =>
+      replaceRounds(createRoundsRepository(within(tx)), eventId, body),
+    );
     return this.list(eventId);
   },
 
@@ -125,19 +219,23 @@ export const roundsService = {
     body: DecideRoundBody,
     user: SessionUser,
   ) {
-    const { participant } = await loadContext(participantId, body.roundId);
+    const { participant, round } = await loadContext(
+      participantId,
+      body.roundId,
+    );
     if (participant.category !== "PARTICIPANT") {
       throw AppError.badRequest(
         "Only Participant-category entries go through rounds.",
       );
     }
-    await repo.decide({
+    await repo.insertDecision({
       roundId: body.roundId,
       participantId,
       status: body.status,
       decidedBy: user.userId,
-      notify: body.notify,
     });
+    if (body.status === "SHORTLISTED" && body.notify)
+      await sendShortlistEmail(participant.event_id, participantId, round.name);
   },
 
   async scores(eventId: number, roundId: number | null, user: SessionUser) {

@@ -4,10 +4,14 @@ import type { SessionUser } from "@/server/auth/session";
 
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
 const events = vi.hoisted(() => ({ exists: vi.fn() }));
+const participants = vi.hoisted(() => ({ create: vi.fn() }));
 
 vi.mock("./upi-claims.repository", () => ({ upiClaimsRepository: repo }));
 vi.mock("@/server/modules/events/events.repository", () => ({
   eventsRepository: events,
+}));
+vi.mock("@/server/modules/participants/registration", () => ({
+  createRegistration: participants.create,
 }));
 
 const { upiClaimsService: svc } = await import("./upi-claims.service");
@@ -40,10 +44,18 @@ const claim = (status = "PENDING") => ({
 });
 
 beforeEach(() => {
-  for (const n of ["listByEvent", "getById", "submit", "confirm", "reject"])
+  for (const n of [
+    "listByEvent",
+    "getById",
+    "submit",
+    "review",
+    "reopen",
+    "linkParticipant",
+  ])
     repo[n] = vi.fn(async () => null);
   repo.submit.mockResolvedValue(4);
-  repo.confirm.mockResolvedValue(900);
+  repo.review.mockResolvedValue(true);
+  participants.create.mockReset().mockResolvedValue(900);
   repo.getById.mockResolvedValue(claim());
   events.exists.mockResolvedValue(true);
 });
@@ -77,26 +89,63 @@ describe("submit", () => {
 });
 
 describe("review", () => {
-  it("confirms with the reviewer from the session", async () => {
+  it("confirms with the reviewer from the session and registers the buyer", async () => {
     await expect(
       svc.review(4, { status: "CONFIRMED" }, admin),
     ).resolves.toEqual({ participantId: 900 });
-    expect(repo.confirm).toHaveBeenCalledWith(4, admin.userId);
+    expect(repo.review).toHaveBeenCalledWith(4, "CONFIRMED", admin.userId);
+    expect(participants.create).toHaveBeenCalledWith({
+      eventId: 10,
+      email: "g@x.com",
+      fullName: "G",
+      quantity: 1,
+      category: "ATTENDEE",
+      skipWindowCheck: true,
+      skipEmailVerification: true,
+    });
+    expect(repo.linkParticipant).toHaveBeenCalledWith(4, 900);
+  });
+
+  it("puts the claim back to pending when registration fails", async () => {
+    participants.create.mockRejectedValue(new Error("boom"));
+    await expect(
+      svc.review(4, { status: "CONFIRMED" }, admin),
+    ).rejects.toThrow("boom");
+    expect(repo.reopen).toHaveBeenCalledWith(4);
+    expect(repo.linkParticipant).not.toHaveBeenCalled();
   });
 
   it("rejects", async () => {
     await expect(svc.review(4, { status: "REJECTED" }, admin)).resolves.toEqual(
       { participantId: null },
     );
-    expect(repo.reject).toHaveBeenCalledWith(4, admin.userId);
+    expect(repo.review).toHaveBeenCalledWith(4, "REJECTED", admin.userId);
+    expect(participants.create).not.toHaveBeenCalled();
   });
 
   it("refuses a claim that was already reviewed", async () => {
     repo.getById.mockResolvedValue(claim("CONFIRMED"));
     await expect(
       svc.review(4, { status: "REJECTED" }, admin),
-    ).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(repo.reject).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "This claim was already confirmed.",
+    });
+    expect(repo.review).not.toHaveBeenCalled();
+  });
+
+  it("loses a race to another reviewer cleanly", async () => {
+    repo.getById
+      .mockResolvedValueOnce(claim())
+      .mockResolvedValueOnce(claim("REJECTED"));
+    repo.review.mockResolvedValue(false);
+    await expect(
+      svc.review(4, { status: "CONFIRMED" }, admin),
+    ).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "This claim was already rejected.",
+    });
+    expect(participants.create).not.toHaveBeenCalled();
   });
 
   it("404s for an unknown claim", async () => {

@@ -1,9 +1,16 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/server/auth/session";
 
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
 
+const node = vi.hoisted(() => ({
+  createOrder: vi.fn(),
+  verifyOrder: vi.fn(),
+  processWebhook: vi.fn(),
+}));
+
 vi.mock("./payments.repository", () => ({ paymentsRepository: repo }));
+vi.mock("./cashfree.service", () => node);
 
 const { paymentsService: svc } = await import("./payments.service");
 
@@ -122,4 +129,31 @@ it("processWebhook hands the raw delivery to the package", async () => {
   };
   await expect(svc.processWebhook(delivery)).resolves.toBe("REJECTED");
   expect(repo.processWebhook).toHaveBeenCalledWith(delivery);
+});
+
+describe("PAYMENTS_DRIVER", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const hook = { payload: "{}", signature: "s", timestamp: "1", idempotencyKey: null };
+
+  it("stays on the PL/SQL package unless set to node", async () => {
+    vi.stubEnv("PAYMENTS_DRIVER", undefined);
+    await svc.createOrder(10, body, member);
+    await svc.processWebhook(hook);
+    expect(repo.createOrder).toHaveBeenCalled();
+    expect(repo.processWebhook).toHaveBeenCalled();
+    expect(node.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("node sends every call to the Node path", async () => {
+    vi.stubEnv("PAYMENTS_DRIVER", "node");
+    node.createOrder.mockResolvedValue({ free: true, participantId: 1 });
+    node.verifyOrder.mockResolvedValue({ status: "PAID", participantId: 1 });
+    node.processWebhook.mockResolvedValue("OK");
+    await expect(svc.createOrder(10, body, member)).resolves.toEqual({ free: true, participantId: 1 });
+    await expect(svc.verify("GC10_x")).resolves.toEqual({ status: "PAID", participantId: 1 });
+    await expect(svc.processWebhook(hook)).resolves.toBe("OK");
+    expect(node.createOrder).toHaveBeenCalledWith(10, body, member);
+    expect(repo.createOrder).not.toHaveBeenCalled();
+    expect(repo.verifyOrder).not.toHaveBeenCalled();
+  });
 });

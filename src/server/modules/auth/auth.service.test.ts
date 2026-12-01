@@ -9,6 +9,8 @@ vi.mock("./auth.repository", () => ({
   getAuthRepository: async () => repo,
   inAuthTransaction: async (work: (r: unknown) => unknown) => work(repo),
 }));
+const mailer = vi.hoisted(() => ({ send: vi.fn() }));
+vi.mock("@/infrastructure/email", () => ({ getMailer: async () => mailer }));
 vi.mock("@/server/auth/google", () => ({
   verifyGoogleIdToken: vi.fn(async () => ({ email: "new@x.com", name: "New" })),
 }));
@@ -48,10 +50,9 @@ function resetRepo() {
     "replaceResetToken",
     "findResetEmail",
     "deleteResetToken",
-    "sendOtpEmail",
-    "sendResetEmail",
   ];
   for (const n of names) repo[n] = vi.fn(async () => null);
+  mailer.send.mockReset();
 }
 
 const rejects = (p: Promise<unknown>, code: string) =>
@@ -70,7 +71,7 @@ describe("signUp", () => {
   it("refuses an email that already has a password", async () => {
     repo.findUserByEmail.mockResolvedValue(user());
     await rejects(authService.signUp(input), "CONFLICT");
-    expect(repo.sendOtpEmail).not.toHaveBeenCalled();
+    expect(mailer.send).not.toHaveBeenCalled();
   });
 
   it("lets an Events guest (no password) claim their email", async () => {
@@ -83,11 +84,15 @@ describe("signUp", () => {
     await authService.signUp(input);
     const otp = repo.upsertPendingSignUp.mock.calls[0][0].otp;
     expect(otp).toMatch(/^[A-Z0-9]{6}$/);
-    expect(repo.sendOtpEmail).toHaveBeenCalledWith("ada@x.com", "Ada", otp);
+    const mail = mailer.send.mock.calls[0][0];
+    expect(mail.to).toBe("ada@x.com");
+    expect(mail.subject).toBe("Verify your GCODE Account");
+    expect(mail.text).toBe(`Your GCODE verification code is: ${otp}. Valid for 15 minutes.`);
+    expect(mail.html).toContain("Hello <strong>Ada</strong>");
   });
 
   it("reports a failed email as UNAVAILABLE (and the transaction rolls back)", async () => {
-    repo.sendOtpEmail.mockRejectedValue(new Error("smtp down"));
+    mailer.send.mockRejectedValue(new Error("smtp down"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     await rejects(authService.signUp(input), "UNAVAILABLE");
   });
@@ -236,7 +241,7 @@ describe("password reset", () => {
       "https://app",
     );
     expect(r.message).toMatch(/If that email is registered/);
-    expect(repo.sendResetEmail).not.toHaveBeenCalled();
+    expect(mailer.send).not.toHaveBeenCalled();
   });
 
   it("sends a link on our own origin with a 64-hex token", async () => {
@@ -245,8 +250,10 @@ describe("password reset", () => {
       { email: "ada@x.com" },
       "https://gcode.in",
     );
-    const [email, , link] = repo.sendResetEmail.mock.calls[0];
-    expect(email).toBe("Ada@x.com");
+    const mail = mailer.send.mock.calls[0][0];
+    expect(mail.to).toBe("Ada@x.com");
+    expect(mail.subject).toBe("Reset your GCODE password");
+    const link = /Reset your GCODE password: (\S+)\. Valid/.exec(mail.text)?.[1];
     expect(link).toMatch(
       /^https:\/\/gcode\.in\/reset-password\?token=[0-9a-f]{64}$/,
     );

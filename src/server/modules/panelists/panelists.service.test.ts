@@ -1,17 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DatabaseError } from "@/infrastructure/database/errors";
 import type { SessionUser } from "@/server/auth/session";
 
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
 const auth = vi.hoisted(() => ({ findUserById: vi.fn() }));
-const events = vi.hoisted(() => ({ exists: vi.fn() }));
+const mailer = vi.hoisted(() => ({ send: vi.fn() }));
 
 vi.mock("./panelists.repository", () => ({ panelistsRepository: repo }));
 vi.mock("@/server/modules/auth/auth.repository", () => ({
   getAuthRepository: async () => auth,
 }));
-vi.mock("@/server/modules/events/events.repository", () => ({
-  eventsRepository: events,
-}));
+vi.mock("@/infrastructure/email", () => ({ getMailer: async () => mailer }));
 
 const { panelistsService: svc, assertEventStaff } =
   await import("./panelists.service");
@@ -56,13 +55,22 @@ const panelistRow = (over = {}) => ({
 });
 
 beforeEach(() => {
-  for (const n of ["listByEvent", "getInvite", "invite", "respond", "remove"])
+  for (const n of [
+    "listByEvent",
+    "getInvite",
+    "findEventTitle",
+    "insert",
+    "respond",
+    "remove",
+  ])
     repo[n] = vi.fn(async () => null);
   repo.getInvite.mockResolvedValue(invite);
   repo.listByEvent.mockResolvedValue([]);
-  repo.invite.mockResolvedValue(3);
-  events.exists.mockResolvedValue(true);
+  repo.findEventTitle.mockResolvedValue("Hack");
+  repo.insert.mockResolvedValue(3);
+  repo.respond.mockResolvedValue(true);
   auth.findUserById.mockResolvedValue(null);
+  mailer.send.mockReset();
 });
 
 describe("event staff", () => {
@@ -126,22 +134,99 @@ describe("invite responses", () => {
       code: "NOT_FOUND",
     });
   });
+
+  it("rejects a status other than ACCEPTED or DECLINED", async () => {
+    await expect(
+      svc.respond(3, "INVITED" as never, judge),
+    ).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Status must be ACCEPTED or DECLINED.",
+    });
+    expect(repo.respond).not.toHaveBeenCalled();
+  });
+
+  it("reports an invite deleted mid-answer with the package's text", async () => {
+    repo.respond.mockResolvedValue(false);
+    await expect(svc.respond(3, "ACCEPTED", judge)).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+      message: "Panelist invite not found.",
+    });
+  });
 });
 
 describe("invite", () => {
-  it("records the inviter from the session", async () => {
+  it("records the inviter from the session and emails a judge invite", async () => {
+    await expect(svc.invite(10, " New@X.com ", admin)).resolves.toEqual({
+      id: 3,
+    });
+    expect(repo.insert).toHaveBeenCalledWith({
+      eventId: 10,
+      email: "new@x.com",
+      invitedBy: "1",
+      role: null,
+      note: null,
+    });
+    expect(mailer.send).toHaveBeenCalledTimes(1);
+    const mail = mailer.send.mock.calls[0][0];
+    expect(mail.to).toBe("new@x.com");
+    expect(mail.subject).toBe("You're invited to judge Hack");
+    expect(mail.text).toContain("/panelist-invites/3");
+  });
+
+  it("stores the role and note, and words the email by role", async () => {
+    await svc.invite(10, "new@x.com", admin, { role: "SPEAKER", note: "Day 2" });
+    expect(repo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "SPEAKER", note: "Day 2" }),
+    );
+    expect(mailer.send.mock.calls[0][0].subject).toBe(
+      "You're invited to speak at Hack",
+    );
+  });
+
+  it("a note without a role is a judge invite", async () => {
+    await svc.invite(10, "new@x.com", admin, { note: "Round 1" });
+    expect(repo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ role: "JUDGE", note: "Round 1" }),
+    );
+  });
+
+  it("keeps the invite when the email fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    mailer.send.mockRejectedValue(new Error("smtp down"));
     await expect(svc.invite(10, "new@x.com", admin)).resolves.toEqual({
       id: 3,
     });
-    expect(repo.invite).toHaveBeenCalledWith(10, "new@x.com", "1");
+    expect(log).toHaveBeenCalled();
+    log.mockRestore();
+  });
+
+  it("404s for an unknown event", async () => {
+    repo.findEventTitle.mockResolvedValue(null);
+    await expect(svc.invite(10, "new@x.com", admin)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      message: "Event not found",
+    });
+    expect(repo.insert).not.toHaveBeenCalled();
   });
 
   it("refuses a second invite to the same email", async () => {
     repo.listByEvent.mockResolvedValue([panelistRow()]);
-    await expect(svc.invite(10, "jo@x.com", admin)).rejects.toMatchObject({
+    await expect(svc.invite(10, "JO@x.com", admin)).rejects.toMatchObject({
+      code: "CONFLICT",
+      message: "jo@x.com has already been invited.",
+    });
+    expect(repo.insert).not.toHaveBeenCalled();
+    expect(mailer.send).not.toHaveBeenCalled();
+  });
+
+  it("maps a racing duplicate insert to a conflict", async () => {
+    repo.insert.mockRejectedValue(
+      new DatabaseError("dup", "UNIQUE_VIOLATION"),
+    );
+    await expect(svc.invite(10, "new@x.com", admin)).rejects.toMatchObject({
       code: "CONFLICT",
     });
-    expect(repo.invite).not.toHaveBeenCalled();
+    expect(mailer.send).not.toHaveBeenCalled();
   });
 });
 

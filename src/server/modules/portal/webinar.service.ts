@@ -1,4 +1,6 @@
 import "server-only";
+import { getMailer } from "@/infrastructure/email";
+import { joinLinkEmail } from "@/server/email/join-link";
 import { AppError } from "@/server/http/errors";
 import { CLOSES_AFTER_MIN, webinarState } from "@/lib/webinar";
 import { uploadRecordingObject } from "@/infrastructure/storage/oci-object-storage";
@@ -469,8 +471,8 @@ export const webinarService = {
   // -------------------------------------------- join link by email (guests)
   /**
    * Emails a signed join link to the address on one registration. The
-   * recipient is read by the database from the registration, never from this
-   * request, so a caller can only ever send a link to its rightful owner.
+   * recipient comes from the registration, never from this request, so a
+   * caller can only ever send a link to its rightful owner.
    * Signed-in callers need no id (their own ticket is used). Rate limited in
    * the route.
    */
@@ -487,13 +489,28 @@ export const webinarService = {
       : undefined;
     const pid = mine?.id ?? participantId;
     const row = parts.find((p) => p.id === pid);
-    if (!row || row.active !== "Y" || row.category === "PARTICIPANT")
+    if (
+      !row ||
+      row.active !== "Y" ||
+      row.category === "PARTICIPANT" ||
+      !row.email
+    )
       throw AppError.notFound("Registration");
 
     // Valid until the room closes plus a day, so a late open still works.
     const end =
       (utcMs(ev.end_ist) ?? Date.now()) + (CLOSES_AFTER_MIN + 24 * 60) * 60_000;
     const url = `${origin.replace(/\/$/, "")}/${eventId}/live?t=${signJoinToken(eventId, pid, end)}`;
-    await repo.sendJoinLinkEmail(eventId, pid, url);
+    const start = utcMs(ev.start_ist);
+    const mailer = await getMailer();
+    await mailer.send(
+      joinLinkEmail({
+        to: row.email.toLowerCase(),
+        fullName: row.full_name,
+        eventTitle: ev.title,
+        start: start === null ? null : new Date(start),
+        joinUrl: url,
+      }),
+    );
   },
 };

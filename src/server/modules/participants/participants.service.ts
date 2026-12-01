@@ -1,4 +1,6 @@
 import "server-only";
+import { createQuestionsRepository } from "@/server/modules/questions/questions.repository";
+import { saveAdvancedAnswers } from "@/server/modules/questions/questions.service";
 import { isAdmin, type SessionUser } from "@/server/auth/session";
 import { transaction, within } from "@/server/db/transaction";
 import { AppError } from "@/server/http/errors";
@@ -22,6 +24,7 @@ import {
   participantsRepository as repo,
   type ParticipantRow,
 } from "./participants.repository";
+import { createRegistration, recordAudioSubmission } from "./registration";
 import type {
   AudioSubmission,
   ParticipantAnswers,
@@ -79,7 +82,7 @@ async function recordSubmission(
   id: number,
   url: string,
 ): Promise<AudioSubmission> {
-  const submittedOn = await repo.submitAudio(id, url);
+  const submittedOn = await recordAudioSubmission(id, url);
   return {
     audioSubmissionUrl: url,
     audioSubmittedOn: submittedOn?.toISOString() ?? null,
@@ -123,7 +126,7 @@ export const participantsService = {
       );
     }
 
-    const participantId = await repo.create({
+    const participantId = await createRegistration({
       eventId,
       ...who,
       quantity: body.quantity,
@@ -184,15 +187,15 @@ export const participantsService = {
     await transaction(async (tx) => {
       const r = createParticipantsRepository(within(tx));
       if (body.answers) {
-        await r.replaceAnswers(id, JSON.stringify(body.answers));
+        await r.replaceAnswers(id, body.answers);
       }
       if (body.advancedAnswers) {
-        // The procedure reads isOther as a number.
-        const items = body.advancedAnswers.map((a) => ({
-          ...a,
-          isOther: a.isOther ? 1 : 0,
-        }));
-        await r.saveAdvancedAnswers(id, JSON.stringify(items));
+        // After the base answers: follow-ups are checked against them.
+        await saveAdvancedAnswers(
+          createQuestionsRepository(within(tx)),
+          id,
+          body.advancedAnswers,
+        );
       }
     });
   },

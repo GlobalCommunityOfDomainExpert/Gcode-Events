@@ -17,6 +17,22 @@ vi.mock("./participants.repository", () => ({
   createParticipantsRepository: () => repo,
   participantsRepository: repo,
 }));
+// Registering and the follow-up answers have their own tests
+// (registration.test.ts, questions.service.test.ts); here they're recorded
+// on the fake repository.
+const call = (name: string, args: unknown[]) =>
+  (repo[name] as unknown as (...a: unknown[]) => unknown)(...args);
+vi.mock("./registration", () => ({
+  createRegistration: (...a: unknown[]) => call("create", a),
+  recordAudioSubmission: (...a: unknown[]) => call("submitAudio", a),
+}));
+vi.mock("@/server/modules/questions/questions.repository", () => ({
+  createQuestionsRepository: () => ({}),
+}));
+vi.mock("@/server/modules/questions/questions.service", () => ({
+  saveAdvancedAnswers: (_repo: unknown, ...a: unknown[]) =>
+    call("saveAdvancedAnswers", a),
+}));
 const staff = vi.hoisted(() => ({ assertEventStaff: vi.fn() }));
 vi.mock("@/server/modules/panelists/panelists.service", () => staff);
 vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
@@ -199,14 +215,13 @@ describe("saveAnswers", () => {
       { answers: [{ questionId: 1, optionId: 2 }] },
       member,
     );
-    expect(repo.replaceAnswers).toHaveBeenCalledWith(
-      500,
-      JSON.stringify([{ questionId: 1, optionId: 2 }]),
-    );
+    expect(repo.replaceAnswers).toHaveBeenCalledWith(500, [
+      { questionId: 1, optionId: 2 },
+    ]);
     expect(repo.saveAdvancedAnswers).not.toHaveBeenCalled();
   });
 
-  it("sends isOther as 1/0", async () => {
+  it("saves follow-ups after the base answers, in one transaction", async () => {
     await svc.saveAnswers(
       500,
       {
@@ -218,8 +233,10 @@ describe("saveAnswers", () => {
       member,
     );
     expect(repo.replaceAnswers).not.toHaveBeenCalled();
-    const items = JSON.parse(repo.saveAdvancedAnswers.mock.calls[0][1]);
-    expect(items.map((i: { isOther: number }) => i.isOther)).toEqual([1, 0]);
+    expect(repo.saveAdvancedAnswers).toHaveBeenCalledWith(500, [
+      { questionId: 1, settingId: 2, isOther: true, answerText: "x" },
+      { questionId: 1, settingId: 2, isOther: false },
+    ]);
   });
 });
 

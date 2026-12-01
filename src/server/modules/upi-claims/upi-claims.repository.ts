@@ -1,13 +1,9 @@
 import "server-only";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
-// UPI claims. Writes go through GCODE_UPI_CLAIMS_API (Phase 1). submit and
-// reject don't commit (autocommit covers them). confirm calls
-// create_participant, which COMMITs the registration before the claim row
-// is updated — so it must not run inside transaction().
-//
-// Reads are direct: list_upi_claims returns reviewed_by as a NUMBER, which
-// loses precision for 38-digit user ids.
+// Plain SQL for GCODE_UPI_PAYMENT_CLAIMS. The rules that used to live in
+// GCODE_UPI_CLAIMS_API are in upi-claims.service.ts; the package is no longer
+// used by events. reviewed_by is TO_CHAR'd: user ids exceed JS precision.
 
 export type UpiClaimRow = {
   id: number;
@@ -55,32 +51,50 @@ export function createUpiClaimsRepository(source: DbSource = standalone) {
     }): Promise<number> {
       const db = await source();
       const out = await db.call<{ id: number }>(
-        `BEGIN gcode_upi_claims_api.submit_upi_claim(
-           p_event_id => :eventId, p_email => :email, p_full_name => :fullName,
-           p_utr => :utr, p_amount_claimed => :amountClaimed,
-           p_claim_id => :id); END;`,
+        `INSERT INTO gcode_upi_payment_claims
+           (event_id, email, full_name, utr, amount_claimed)
+         VALUES (:eventId, :email, :fullName, :utr, :amountClaimed)
+         RETURNING id INTO :id`,
         { ...input, id: { out: "number" } },
       );
       return out.id;
     },
 
-    async confirm(id: number, reviewerId: string): Promise<number> {
+    // Moves a PENDING claim to `status`. False when it wasn't pending any
+    // more (someone else reviewed it first).
+    async review(
+      id: number,
+      status: "CONFIRMED" | "REJECTED",
+      reviewerId: string,
+    ): Promise<boolean> {
       const db = await source();
-      const out = await db.call<{ participantId: number }>(
-        `BEGIN gcode_upi_claims_api.confirm_upi_claim(
-           p_claim_id => :id, p_reviewer_id => TO_NUMBER(:reviewerId),
-           p_participant_id => :participantId); END;`,
-        { id, reviewerId, participantId: { out: "number" } },
+      const updated = await db.execute(
+        `UPDATE gcode_upi_payment_claims
+            SET status = :status, reviewed_by = TO_NUMBER(:reviewerId),
+                reviewed_on = SYSTIMESTAMP
+          WHERE id = :id AND status = 'PENDING'`,
+        { id, status, reviewerId },
       );
-      return out.participantId;
+      return updated > 0;
     },
 
-    async reject(id: number, reviewerId: string): Promise<void> {
+    // Undoes a confirmation whose registration couldn't be created.
+    async reopen(id: number): Promise<void> {
       const db = await source();
-      await db.call(
-        `BEGIN gcode_upi_claims_api.reject_upi_claim(
-           p_claim_id => :id, p_reviewer_id => TO_NUMBER(:reviewerId)); END;`,
-        { id, reviewerId },
+      await db.execute(
+        `UPDATE gcode_upi_payment_claims
+            SET status = 'PENDING', reviewed_by = NULL, reviewed_on = NULL
+          WHERE id = :id AND status = 'CONFIRMED' AND participant_id IS NULL`,
+        { id },
+      );
+    },
+
+    async linkParticipant(id: number, participantId: number): Promise<void> {
+      const db = await source();
+      await db.execute(
+        `UPDATE gcode_upi_payment_claims SET participant_id = :participantId
+          WHERE id = :id`,
+        { id, participantId },
       );
     },
   };

@@ -1,9 +1,10 @@
 import "server-only";
 import { DatabaseError } from "@/infrastructure/database";
+import { getMailer } from "@/infrastructure/email";
 import { isAdmin, type SessionUser } from "@/server/auth/session";
+import { panelistInviteEmail } from "@/server/email/panelist-invite";
 import { AppError } from "@/server/http/errors";
 import { getAuthRepository } from "@/server/modules/auth/auth.repository";
-import { eventsRepository } from "@/server/modules/events/events.repository";
 import {
   panelistsRepository as repo,
   type PanelistInviteRow,
@@ -108,40 +109,65 @@ export const panelistsService = {
     return { isAcceptedPanelist: await isAcceptedPanelist(eventId, user) };
   },
 
+  // Ported from GCODE_PANELISTS_API.invite_panelist. The invite email is
+  // best effort: the invite stands even if it can't be sent.
   async invite(
     eventId: number,
     email: string,
     user: SessionUser,
     extra?: { role?: PanelistRole; note?: string },
   ) {
-    if (!(await eventsRepository.exists(eventId)))
-      throw AppError.notFound("Event");
+    const eventTitle = await repo.findEventTitle(eventId);
+    if (eventTitle === null) throw AppError.notFound("Event");
+    const invitedEmail = email.trim().toLowerCase();
     if (
-      (await repo.listByEvent(eventId)).some((p) => p.invited_email === email)
+      (await repo.listByEvent(eventId)).some(
+        (p) => p.invited_email === invitedEmail,
+      )
     ) {
-      throw new AppError("CONFLICT", `${email} has already been invited.`);
+      throw new AppError("CONFLICT", `${invitedEmail} has already been invited.`);
     }
+
+    const role = extra?.role ?? "JUDGE";
+    let id: number;
     try {
-      return {
-        id: extra
-          ? await repo.invite(eventId, email, user.userId, extra)
-          : await repo.invite(eventId, email, user.userId),
-      };
+      id = await repo.insert({
+        eventId,
+        email: invitedEmail,
+        invitedBy: user.userId,
+        // No role or note keeps the column empty, which reads as a judge.
+        role: extra?.role || extra?.note ? role : null,
+        note: extra?.note || null,
+      });
     } catch (err) {
       if (DatabaseError.is(err) && err.code === "UNIQUE_VIOLATION") {
-        throw new AppError("CONFLICT", `${email} has already been invited.`);
+        throw new AppError("CONFLICT", `${invitedEmail} has already been invited.`);
       }
       throw err;
     }
+
+    try {
+      const mailer = await getMailer();
+      await mailer.send(
+        panelistInviteEmail({ to: invitedEmail, panelistId: id, eventTitle, role }),
+      );
+    } catch (err) {
+      console.error("[panelists] invite email failed", id, err);
+    }
+    return { id };
   },
 
   async getInvite(id: number, user: SessionUser) {
     return toInvite(await loadOwnInvite(id, user, { adminMayView: true }));
   },
 
+  // Ported from GCODE_PANELISTS_API.respond_to_invite.
   async respond(id: number, status: PanelistStatus, user: SessionUser) {
+    if (status !== "ACCEPTED" && status !== "DECLINED")
+      throw AppError.badRequest("Status must be ACCEPTED or DECLINED.");
     await loadOwnInvite(id, user);
-    await repo.respond(id, user.userId, status);
+    if (!(await repo.respond(id, user.userId, status)))
+      throw AppError.badRequest("Panelist invite not found.");
   },
 
   async remove(id: number) {
