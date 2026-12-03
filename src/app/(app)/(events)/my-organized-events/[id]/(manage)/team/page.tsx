@@ -476,13 +476,30 @@ export default function TeamPage() {
         eventEnd={event.endDateIso ?? null}
         onClose={() => setDrawer(null)}
         onInvite={async (email, role) => {
-          // No mailer yet, and the server keeps only a hash of the token, so
-          // this is the one moment the link exists: copy it for the organizer
-          // to send.
-          const { token } = await inviteTeamMember(event.id, email, role);
+          // The server keeps only a hash of the token, so this is the one
+          // moment the link exists: also copy it, in case the mail is lost.
+          const { token, emailed } = await inviteTeamMember(
+            event.id,
+            email,
+            role,
+          );
           setDrawer(null);
           await refresh();
-          await copy(token, `Invite link for ${email}`);
+          const copied = await navigator.clipboard
+            .writeText(partnerUrl(token))
+            .then(
+              () => true,
+              () => false,
+            );
+          const backup = copied ? " The link is also copied." : "";
+          if (emailed) notify(`Invite emailed to ${email}.${backup}`);
+          else
+            notify(
+              copied
+                ? `The email didn't send. The link is copied: send it to ${email}.`
+                : "The email didn't send. Remove the person and invite them again.",
+              "error",
+            );
         }}
         onLink={async (label, role, expiry) => {
           const { token } = await createShareLink(event.id, {

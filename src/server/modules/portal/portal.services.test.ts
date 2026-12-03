@@ -12,6 +12,10 @@ const provider = vi.hoisted(() => ({
   credentialFor: vi.fn(() => "jwt"),
 }));
 
+const send = vi.hoisted(() => vi.fn());
+vi.mock("@/infrastructure/email", () => ({
+  getMailer: async () => ({ send }),
+}));
 vi.mock("./portal.repository", () => ({ portalRepository: repo }));
 vi.mock("./webinar.provider", () => provider);
 vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
@@ -98,6 +102,12 @@ describe("team", () => {
 
     const { token } = await teamService.invite(10, "1", " A@B.co ", "SPONSOR");
     expect(token).toMatch(/^[a-f0-9]{64}$/);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "a@b.co",
+        text: expect.stringContaining(`/partner/${token}`),
+      }),
+    );
     // Only the hash is stored, and the email is normalised.
     expect(repo.addTeamMember).toHaveBeenCalledWith(
       expect.objectContaining({ email: "a@b.co", tokenHash: hashToken(token) }),

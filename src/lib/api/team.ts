@@ -51,13 +51,13 @@ export async function listTeam(eventId: string): Promise<TeamMember[]> {
   }
 }
 
-/** Returns the invite token. It is shown once and cannot be fetched again. */
+/** Emails the invite. The token is returned once and can't be fetched again. */
 export function inviteTeamMember(
   eventId: string,
   email: string,
   role: TeamRole,
-): Promise<{ token: string }> {
-  return v1Request<{ token: string }>(`/events/${eventId}/team`, {
+): Promise<{ token: string; emailed: boolean }> {
+  return v1Request(`/events/${eventId}/team`, {
     method: "POST",
     body: { email, role },
   });

@@ -1,4 +1,6 @@
 import "server-only";
+import { getMailer } from "@/infrastructure/email";
+import { teamInviteEmail } from "@/server/email/team-invite";
 import { AppError } from "@/server/http/errors";
 import { hashToken, newToken } from "./portal.tokens";
 import {
@@ -67,13 +69,16 @@ export const teamService = {
     }));
   },
 
-  /** Returns the invite token once. Only its hash is stored. */
+  /**
+   * Emails the invite link and returns the token once (only its hash is
+   * stored). The mail is best effort: the invite stands if it can't be sent.
+   */
   async invite(
     eventId: number,
     userId: string,
     emailRaw: string,
     role: TeamRoleCode,
-  ): Promise<{ token: string }> {
+  ): Promise<{ token: string; emailed: boolean }> {
     const ev = await requireManager(eventId, userId);
     const email = emailRaw.trim().toLowerCase();
     if (!EMAIL.test(email)) throw AppError.badRequest("Enter a valid email");
@@ -90,7 +95,17 @@ export const teamService = {
     });
     if (!added)
       throw new AppError("CONFLICT", "That email is already on the team");
-    return { token };
+    let emailed = true;
+    try {
+      const mailer = await getMailer();
+      await mailer.send(
+        teamInviteEmail({ to: email, token, eventTitle: ev.title, role }),
+      );
+    } catch (err) {
+      emailed = false;
+      console.error("[team] invite email failed", eventId, err);
+    }
+    return { token, emailed };
   },
 
   async setRole(id: number, userId: string, role: TeamRoleCode) {
