@@ -16,6 +16,9 @@ export interface Attendee {
   ticketType: "Free" | "Paid";
   quantity?: number; // ticket count for this registration; unset defaults to 1
   amountPaid?: number;
+  speaker?: boolean;
+  /** A speaker's free ticket: no money was taken for it. */
+  complimentary?: boolean;
   status: AttendanceStatus;
   registeredAt: string;
   category: "Attendee" | "Participant";

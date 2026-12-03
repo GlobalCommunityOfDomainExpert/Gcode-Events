@@ -1,3 +1,4 @@
+import { COMPLIMENTARY_P } from "@/server/modules/participants/participants.repository";
 import "server-only";
 import type { BindParams } from "@/infrastructure/database";
 import { TZ_STAMP } from "@/server/db/timestamps";
@@ -28,6 +29,7 @@ export interface EventSummaryRow {
   banner_image_url: string | null;
   participation_link: string | null;
   registered_count: number;
+  complimentary_count?: number;
   [key: string]: unknown;
 }
 
@@ -127,6 +129,9 @@ export function createEventsRepository(source: DbSource = standalone) {
               e.participation_link,
               (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
                 WHERE p.event_id = e.id AND p.active = 'Y') AS registered_count,
+              (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+                WHERE p.event_id = e.id AND p.active = 'Y'
+                  AND ${COMPLIMENTARY_P}) AS complimentary_count,
               COUNT(*) OVER () AS total_count
          FROM events e
         WHERE ${where.join("\n          AND ")}

@@ -43,7 +43,11 @@ export function adaptParticipant(
   prices: { attendee: number; participant: number },
 ): Attendee {
   const isParticipant = row.category === "PARTICIPANT";
-  const price = isParticipant ? prices.participant : prices.attendee;
+  const price = row.complimentary
+    ? 0
+    : isParticipant
+      ? prices.participant
+      : prices.attendee;
   return {
     id: String(row.id),
     eventId: String(row.eventId),
@@ -55,6 +59,8 @@ export function adaptParticipant(
     ticketType: price > 0 ? "Paid" : "Free",
     quantity: row.quantity,
     amountPaid: price > 0 ? price * row.quantity : undefined,
+    speaker: row.speaker,
+    complimentary: row.complimentary,
     status: "registered",
     registeredAt: row.appliedOn ?? "",
     category: isParticipant ? "Participant" : "Attendee",

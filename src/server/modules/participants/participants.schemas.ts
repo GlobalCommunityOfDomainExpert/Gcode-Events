@@ -22,6 +22,10 @@ export interface ParticipantSummary {
   appliedOn: string | null;
   audioSubmissionUrl: string | null;
   audioSubmittedOn: string | null;
+  /** An accepted speaker of this event. */
+  speaker?: boolean;
+  /** A speaker's free ticket: never counted as revenue. */
+  complimentary?: boolean;
 }
 
 // Organizer's attendee list (admin only).

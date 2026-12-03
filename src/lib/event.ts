@@ -359,6 +359,7 @@ export interface Event {
   time: string; // derived from EventSummary.startDate
   location: string; // derived from EventSummary.city + address
   registeredCount: number; // EventSummary.registeredCount — live SUM(quantity) from GCODE_EVENT_PARTICIPANTS
+  complimentaryCount?: number; // free speaker tickets within registeredCount
   interestedCount?: number; // EventDetail.interestedCount — distinct emails who clicked "I'm Interested"
   spotsLeft?: number; // max_attendees - registeredCount
   capacity?: number; // EventSummary.maxAttendees

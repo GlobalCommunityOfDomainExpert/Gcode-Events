@@ -5,6 +5,7 @@ import { isAdmin, type SessionUser } from "@/server/auth/session";
 import { panelistInviteEmail } from "@/server/email/panelist-invite";
 import { AppError } from "@/server/http/errors";
 import { getAuthRepository } from "@/server/modules/auth/auth.repository";
+import { participantsRepository } from "@/server/modules/participants/participants.repository";
 import {
   panelistsRepository as repo,
   type PanelistInviteRow,
@@ -76,6 +77,29 @@ async function loadOwnInvite(
     );
   }
   return invite;
+}
+
+// A speaker who accepts gets a complimentary attendee ticket, unless they
+// already hold one. Written directly: no price, capacity or registration
+// window applies, and no "you paid" confirmation goes out. Best effort, as
+// the speaker role alone already opens the live room.
+async function giveSpeakerTicket(eventId: number, userId: string) {
+  try {
+    if (await participantsRepository.findActiveRegistration(eventId, { userId }))
+      return;
+    const account = await participantsRepository.accountById(userId);
+    if (!account) return;
+    await participantsRepository.insertParticipant({
+      eventId,
+      userId,
+      userName: account.full_name,
+      quantity: 1,
+      category: "ATTENDEE",
+      status: "CONFIRMED",
+    });
+  } catch (err) {
+    console.error("[panelists] speaker ticket failed", eventId, err);
+  }
 }
 
 export async function isAcceptedPanelist(
@@ -165,9 +189,11 @@ export const panelistsService = {
   async respond(id: number, status: PanelistStatus, user: SessionUser) {
     if (status !== "ACCEPTED" && status !== "DECLINED")
       throw AppError.badRequest("Status must be ACCEPTED or DECLINED.");
-    await loadOwnInvite(id, user);
+    const invite = await loadOwnInvite(id, user);
     if (!(await repo.respond(id, user.userId, status)))
       throw AppError.badRequest("Panelist invite not found.");
+    if (status === "ACCEPTED" && roleOf(invite.panelist_role) === "SPEAKER")
+      await giveSpeakerTicket(invite.event_id, user.userId);
   },
 
   async remove(id: number) {

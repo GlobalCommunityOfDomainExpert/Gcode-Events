@@ -5,6 +5,15 @@ import type { SessionUser } from "@/server/auth/session";
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
 const auth = vi.hoisted(() => ({ findUserById: vi.fn() }));
 const mailer = vi.hoisted(() => ({ send: vi.fn() }));
+const tickets = vi.hoisted(() => ({
+  findActiveRegistration: vi.fn(),
+  accountById: vi.fn(),
+  insertParticipant: vi.fn(),
+}));
+
+vi.mock("@/server/modules/participants/participants.repository", () => ({
+  participantsRepository: tickets,
+}));
 
 vi.mock("./panelists.repository", () => ({ panelistsRepository: repo }));
 vi.mock("@/server/modules/auth/auth.repository", () => ({
@@ -71,6 +80,9 @@ beforeEach(() => {
   repo.respond.mockResolvedValue(true);
   auth.findUserById.mockResolvedValue(null);
   mailer.send.mockReset();
+  tickets.findActiveRegistration.mockReset().mockResolvedValue(null);
+  tickets.accountById.mockReset().mockResolvedValue({ full_name: "Jo" });
+  tickets.insertParticipant.mockReset().mockResolvedValue(99);
 });
 
 describe("event staff", () => {
@@ -151,6 +163,31 @@ describe("invite responses", () => {
       code: "BAD_REQUEST",
       message: "Panelist invite not found.",
     });
+  });
+});
+
+describe("speaker ticket", () => {
+  const speaker = { ...invite, panelist_role: "SPEAKER" };
+
+  it("is given when a speaker accepts", async () => {
+    repo.getInvite.mockResolvedValue(speaker);
+    await svc.respond(3, "ACCEPTED", judge);
+    expect(tickets.insertParticipant).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventId: 10,
+        userId: "7",
+        category: "ATTENDEE",
+      }),
+    );
+  });
+
+  it("is not duplicated, or given on decline or to a judge", async () => {
+    await svc.respond(3, "ACCEPTED", judge);
+    repo.getInvite.mockResolvedValue(speaker);
+    await svc.respond(3, "DECLINED", judge);
+    tickets.findActiveRegistration.mockResolvedValue(5);
+    await svc.respond(3, "ACCEPTED", judge);
+    expect(tickets.insertParticipant).not.toHaveBeenCalled();
   });
 });
 

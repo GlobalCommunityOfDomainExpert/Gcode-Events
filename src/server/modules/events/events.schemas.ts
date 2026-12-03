@@ -30,6 +30,7 @@ export interface EventSummary {
   // Every active registration (both categories). On EventDetail it counts
   // the ATTENDEE category only — the two endpoints have always differed.
   registeredCount: number;
+  complimentaryCount?: number;
 }
 
 export type RatingMode = "COMPETITIVE" | "CASUAL";

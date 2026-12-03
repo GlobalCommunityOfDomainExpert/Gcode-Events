@@ -434,12 +434,17 @@ export function AttendeesTab({
                       >
                         {a.category}
                       </Badge>
+                      {a.speaker && (
+                        <Badge tone="primary" size="sm">
+                          Speaker
+                        </Badge>
+                      )}
                       <Badge
                         variant="muted"
                         tone={ticketTypeTone[a.ticketType]}
                         size="sm"
                       >
-                        {a.ticketType}
+                        {a.complimentary ? "Complimentary" : a.ticketType}
                         {(a.quantity ?? 1) > 1 ? ` ×${a.quantity}` : ""}
                       </Badge>
                       {submission && (

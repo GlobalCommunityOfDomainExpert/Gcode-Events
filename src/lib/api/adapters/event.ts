@@ -158,6 +158,7 @@ export function adaptApiEvent(
     time: formatTime(event.startDate),
     location: resolveLocation(event.city ?? "", event.address),
     registeredCount: event.registeredCount,
+    complimentaryCount: event.complimentaryCount,
     interestedCount: detail?.interestedCount ?? 0,
     capacity: event.maxAttendees ?? undefined,
     spotsLeft,

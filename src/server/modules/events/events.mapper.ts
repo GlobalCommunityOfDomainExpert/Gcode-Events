@@ -56,6 +56,9 @@ export function toEventSummary(r: EventSummaryRow): EventSummary {
     bannerImageUrl: r.banner_image_url ?? null,
     participationLink: r.participation_link ?? null,
     registeredCount: r.registered_count ?? 0,
+    ...(r.complimentary_count && {
+      complimentaryCount: r.complimentary_count,
+    }),
   };
 }
 

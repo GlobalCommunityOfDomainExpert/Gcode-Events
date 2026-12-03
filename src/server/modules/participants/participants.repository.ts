@@ -44,6 +44,8 @@ export interface ParticipantRow {
   category: string | null;
   audio_submission_url: string | null;
   audio_submitted_on: Date | null;
+  is_speaker?: number;
+  complimentary?: number;
   [key: string]: unknown;
 }
 
@@ -79,7 +81,18 @@ export type AccountRow = {
 const ACCOUNT_COLUMNS = `TO_CHAR(user_id) AS user_id, email, full_name, phone,
   is_phone_verified`;
 
-const PARTICIPANT_COLUMNS = `p.id, p.event_id, TO_CHAR(p.user_id) AS user_id,
+// True when row `p` belongs to an accepted speaker of its event.
+const SPEAKER_OF_P = `SELECT 1 FROM gcode_event_panelists sp
+  WHERE sp.event_id = p.event_id AND sp.user_id = p.user_id
+    AND sp.panelist_role = 'SPEAKER' AND sp.status = 'ACCEPTED'`;
+
+// A complimentary ticket: an attendee pass created when, or after, its holder
+// accepted a speaker invite. One bought before that was paid for.
+export const COMPLIMENTARY_P = `NVL(p.category, 'ATTENDEE') = 'ATTENDEE'
+  AND EXISTS (${SPEAKER_OF_P} AND p.applied_on >= sp.responded_on)`;
+
+const PARTICIPANT_COLUMNS = `CASE WHEN EXISTS (${SPEAKER_OF_P}) THEN 1 ELSE 0 END AS is_speaker,
+  CASE WHEN ${COMPLIMENTARY_P} THEN 1 ELSE 0 END AS complimentary, p.id, p.event_id, TO_CHAR(p.user_id) AS user_id,
   p.user_name, p.quantity, p.status, p.active, p.applied_on, gu.email, gu.phone,
   gr.role_name, p.category, p.audio_submission_url, p.audio_submitted_on`;
 

@@ -31,6 +31,8 @@ export const toParticipantSummary = (
   appliedOn: iso(r.applied_on),
   audioSubmissionUrl: r.audio_submission_url ?? null,
   audioSubmittedOn: iso(r.audio_submitted_on),
+  ...(r.is_speaker === 1 && { speaker: true }),
+  ...(r.complimentary === 1 && { complimentary: true }),
 });
 
 export const toParticipant = (r: ParticipantRow): Participant => ({

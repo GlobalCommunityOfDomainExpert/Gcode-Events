@@ -114,7 +114,9 @@ export const totalCapacity = (event: Event) => {
 };
 
 export const revenueOf = (event: Event) =>
-  event.registeredCount * (event.attendeeRegistration.price || 0) +
+  // Speakers' free tickets are registrations, not money.
+  (event.registeredCount - (event.complimentaryCount ?? 0)) *
+    (event.attendeeRegistration.price || 0) +
   (event.participantRegistration.registeredCount || 0) *
     (event.participantRegistration.price || 0);
 
