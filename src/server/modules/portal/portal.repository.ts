@@ -247,6 +247,15 @@ export function createPortalRepository(source: DbSource = standalone) {
       }
     },
 
+    /** Replaces the invite token, so the previous link stops working. */
+    async setTeamToken(id: number, tokenHash: string): Promise<void> {
+      const db = await source();
+      await db.execute(
+        "UPDATE gcode_event_team SET token_hash = :tokenHash WHERE id = :id",
+        { id, tokenHash },
+      );
+    },
+
     async setTeamRole(id: number, role: TeamRole): Promise<void> {
       const db = await source();
       await db.execute(

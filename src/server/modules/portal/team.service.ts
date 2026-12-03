@@ -38,6 +38,21 @@ async function memberById(id: number) {
   return row;
 }
 
+/** Best effort: the invite stands if the mail can't be sent. */
+async function emailInvite(
+  eventId: number,
+  mail: Parameters<typeof teamInviteEmail>[0],
+): Promise<boolean> {
+  try {
+    const mailer = await getMailer();
+    await mailer.send(teamInviteEmail(mail));
+    return true;
+  } catch (err) {
+    console.error("[team] invite email failed", eventId, err);
+    return false;
+  }
+}
+
 /** Who is checking people in: a manager, or a CHECK_IN link / invite. */
 async function checkInActor(
   eventId: number,
@@ -95,16 +110,37 @@ export const teamService = {
     });
     if (!added)
       throw new AppError("CONFLICT", "That email is already on the team");
-    let emailed = true;
-    try {
-      const mailer = await getMailer();
-      await mailer.send(
-        teamInviteEmail({ to: email, token, eventTitle: ev.title, role }),
-      );
-    } catch (err) {
-      emailed = false;
-      console.error("[team] invite email failed", eventId, err);
-    }
+    const emailed = await emailInvite(eventId, {
+      to: email,
+      token,
+      eventTitle: ev.title,
+      role,
+    });
+    return { token, emailed };
+  },
+
+  /**
+   * A fresh link for a pending invite, emailed again. Only the hash is
+   * stored, so the old link can't be sent twice; it stops working.
+   */
+  async resend(
+    id: number,
+    userId: string,
+  ): Promise<{ token: string; emailed: boolean }> {
+    const row = await memberById(id);
+    const ev = await requireManager(row.event_id, userId);
+    if (row.role === "CO_ORGANIZER" && !(await isOwner(ev, userId)))
+      throw AppError.forbidden("Only the organizer can invite a co-organizer");
+    if (row.status !== "INVITED")
+      throw AppError.badRequest("They have already accepted");
+    const token = newToken();
+    await repo.setTeamToken(id, hashToken(token));
+    const emailed = await emailInvite(row.event_id, {
+      to: row.email,
+      token,
+      eventTitle: ev.title,
+      role: row.role,
+    });
     return { token, emailed };
   },
 

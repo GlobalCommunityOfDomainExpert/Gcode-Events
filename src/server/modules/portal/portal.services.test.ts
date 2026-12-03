@@ -240,3 +240,37 @@ describe("webinar", () => {
     });
   });
 });
+
+it("an accepted speaker stays a speaker when they also hold a ticket", async () => {
+  repo.webinar = vi.fn(async () => webinar());
+  repo.participants = vi.fn(async () => [
+    { id: 5, user_id: "7", active: "Y", category: "ATTENDEE" },
+  ]);
+  repo.panelists = vi.fn(async () => [
+    { user_id: "7", status: "ACCEPTED", panelist_role: "SPEAKER" },
+  ]);
+  await expect(webinarService.access(10, "7", null)).resolves.toMatchObject({
+    role: "SPEAKER",
+    registered: true,
+  });
+});
+
+it("resend gives a pending invite a new emailed link, only while pending", async () => {
+  const row = {
+    id: 4,
+    event_id: 10,
+    email: "a@b.co",
+    role: "SPONSOR",
+    status: "INVITED",
+  };
+  repo.teamMember = vi.fn(async () => row);
+  repo.setTeamToken = vi.fn();
+  const { token, emailed } = await teamService.resend(4, "1");
+  expect(emailed).toBe(true);
+  expect(repo.setTeamToken).toHaveBeenCalledWith(4, hashToken(token));
+
+  repo.teamMember = vi.fn(async () => ({ ...row, status: "ACTIVE" }));
+  await expect(teamService.resend(4, "1")).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+});

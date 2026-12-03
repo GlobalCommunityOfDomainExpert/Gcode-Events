@@ -70,6 +70,13 @@ export function changeTeamRole(id: string, role: TeamRole): Promise<unknown> {
   });
 }
 
+/** New link for a pending invite; the old one stops working. */
+export function resendTeamInvite(
+  id: string,
+): Promise<{ token: string; emailed: boolean }> {
+  return v1Request(`/team/${id}/resend`, { method: "POST" });
+}
+
 export function removeTeamMember(id: string): Promise<unknown> {
   return v1Request(`/team/${id}`, { method: "DELETE" });
 }

@@ -30,6 +30,7 @@ import {
   changeTeamRole,
   createShareLink,
   inviteTeamMember,
+  resendTeamInvite,
   listShareLinks,
   listTeam,
   removeTeamMember,
@@ -192,6 +193,29 @@ export default function TeamPage() {
     }
   }
 
+  // After an invite or a resend: say whether the mail went, and keep a copy
+  // of the link, as it can't be fetched again.
+  async function deliver(
+    { token, emailed }: { token: string; emailed: boolean },
+    email: string,
+  ) {
+    const copied = await navigator.clipboard.writeText(partnerUrl(token)).then(
+      () => true,
+      () => false,
+    );
+    if (emailed)
+      notify(
+        `Invite emailed to ${email}.${copied ? " The link is also copied." : ""}`,
+      );
+    else
+      notify(
+        copied
+          ? `The email didn't send. The link is copied: send it to ${email}.`
+          : "The email didn't send. Use Resend invite to try again.",
+        "error",
+      );
+  }
+
   return (
     <div className="space-y-6">
       <SectionHeader
@@ -260,8 +284,9 @@ export default function TeamPage() {
       />
 
       {/* who has access */}
-      <div className="border-border-light bg-surface-light overflow-hidden rounded-lg border shadow-sm">
-        <div className="text-text-secondary border-border-light bg-bg-subtle hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_auto] gap-4 border-b px-4 py-2.5 text-xs font-semibold tracking-wide uppercase md:grid">
+      {/* No overflow-hidden: it would clip a row's menu. */}
+      <div className="border-border-light bg-surface-light rounded-lg border shadow-sm">
+        <div className="text-text-secondary border-border-light bg-bg-subtle hidden rounded-t-lg grid-cols-[minmax(0,2.2fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_auto] gap-4 border-b px-4 py-2.5 text-xs font-semibold tracking-wide uppercase md:grid">
           <span>Who</span>
           <span>Role & what they see</span>
           <span>Status</span>
@@ -342,7 +367,8 @@ export default function TeamPage() {
           );
 
           // A token is shown once, at creation, so existing rows have no
-          // link to copy or preview. To reissue, revoke and create again.
+          // link to copy or preview. A pending invite gets a new one on
+          // resend; a view link is revoked and created again.
           const items = [
             ...(isMember
               ? [
@@ -350,6 +376,25 @@ export default function TeamPage() {
                     label: "Change role",
                     onSelect: () => setDrawer({ mode: "edit", member: r.m }),
                   },
+                  ...(r.m.status === "INVITED"
+                    ? [
+                        {
+                          label: "Resend invite",
+                          onSelect: () =>
+                            void resendTeamInvite(r.m.id)
+                              .then((sent) => deliver(sent, r.m.email))
+                              .then(refresh)
+                              .catch((err: unknown) =>
+                                notify(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Couldn't resend the invite.",
+                                  "error",
+                                ),
+                              ),
+                        },
+                      ]
+                    : []),
                   { label: "", divider: true },
                 ]
               : []),
@@ -476,30 +521,10 @@ export default function TeamPage() {
         eventEnd={event.endDateIso ?? null}
         onClose={() => setDrawer(null)}
         onInvite={async (email, role) => {
-          // The server keeps only a hash of the token, so this is the one
-          // moment the link exists: also copy it, in case the mail is lost.
-          const { token, emailed } = await inviteTeamMember(
-            event.id,
-            email,
-            role,
-          );
+          const sent = await inviteTeamMember(event.id, email, role);
           setDrawer(null);
           await refresh();
-          const copied = await navigator.clipboard
-            .writeText(partnerUrl(token))
-            .then(
-              () => true,
-              () => false,
-            );
-          const backup = copied ? " The link is also copied." : "";
-          if (emailed) notify(`Invite emailed to ${email}.${backup}`);
-          else
-            notify(
-              copied
-                ? `The email didn't send. The link is copied: send it to ${email}.`
-                : "The email didn't send. Remove the person and invite them again.",
-              "error",
-            );
+          await deliver(sent, email);
         }}
         onLink={async (label, role, expiry) => {
           const { token } = await createShareLink(event.id, {
