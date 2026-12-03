@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
-import { withBasePath } from "@/lib/base-path";
+import { publicSiteUrl } from "@/lib/public-site-url";
 import "./globals.css";
 
 const inter = Inter({
@@ -13,8 +13,11 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
 });
 
+// Full URLs: crawlers need them, and Next's own joining loses the base path.
+const site = publicSiteUrl();
+
 export const metadata: Metadata = {
-  metadataBase: new URL("https://events.gcode.in"),
+  metadataBase: new URL(new URL(site).origin),
   title: "GCODE Events – Community Tech Events Platform",
   description:
     "Discover hackathons, ideathons, AMAs, and webinars hosted by the GCODE developer community. Explore, register, and connect.",
@@ -22,9 +25,9 @@ export const metadata: Metadata = {
     title: "GCODE Events – Community Tech Events Platform",
     description:
       "Discover hackathons, ideathons, AMAs, and webinars hosted by the GCODE developer community.",
-    url: "https://events.gcode.in",
+    url: site,
     siteName: "GCODE Events",
-    images: [{ url: withBasePath("/banner-hero.png"), width: 1735, height: 566 }],
+    images: [{ url: `${site}/banner-hero.png`, width: 1735, height: 566 }],
     locale: "en_US",
     type: "website",
   },
@@ -33,7 +36,7 @@ export const metadata: Metadata = {
     title: "GCODE Events – Community Tech Events Platform",
     description:
       "Discover hackathons, ideathons, AMAs, and webinars hosted by the GCODE developer community.",
-    images: [withBasePath("/banner-hero.png")],
+    images: [`${site}/banner-hero.png`],
   },
 };
 

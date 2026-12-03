@@ -2,9 +2,9 @@ import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { eventsService } from "@/server/modules/events/events.service";
 
-export const alt = "GCODE Events";
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/jpeg";
+// GET /events/<id>/og-image: the link-preview card named in the page's og:image.
+// A route, not Next's opengraph-image file: that one's URL lost the base path.
+const size = { width: 1200, height: 630 };
 
 // The card renders server-side, where a relative URL can't be fetched: a
 // database-stored cover is inlined as a data URI; absolute URLs load as-is.
@@ -23,11 +23,10 @@ async function coverSource(
 // Social crawlers crop to ~1.91:1, but organizer covers are arbitrary shapes
 // (e.g. 2048x768). Render a fixed 1200x630 card and fit the cover inside it
 // uncropped so the whole banner survives in WhatsApp/Facebook/LinkedIn.
-export default async function Image({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
   const { id } = await params;
 
   let title = "GCODE Events";

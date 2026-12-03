@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { withBasePath } from "@/lib/base-path";
+import { publicSiteUrl } from "@/lib/public-site-url";
 import { eventsService } from "@/server/modules/events/events.service";
 
 export async function generateMetadata({
@@ -16,13 +16,22 @@ export async function generateMetadata({
     const description =
       (detail.description ?? "").trim().slice(0, 125) ||
       "Discover this event on GCODE Events.";
+    const url = `${publicSiteUrl()}/${id}`;
+    const image = {
+      url: `${url}/og-image`,
+      width: 1200,
+      height: 630,
+      type: "image/jpeg",
+      alt: detail.title,
+    };
     return {
       title,
       description,
       openGraph: {
         title,
         description,
-        url: withBasePath(`/${id}`),
+        url,
+        images: [image],
         siteName: "GCODE Events",
         locale: "en_IN",
         type: "website",
@@ -31,6 +40,7 @@ export async function generateMetadata({
         card: "summary_large_image",
         title,
         description,
+        images: [image.url],
       },
     };
   } catch {

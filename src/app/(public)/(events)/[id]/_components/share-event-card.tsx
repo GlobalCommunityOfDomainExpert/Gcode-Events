@@ -39,8 +39,8 @@ function withShareVersion(url: string): string {
   return u.toString();
 }
 
-// Reads the page's own og:* tags (set by the event layout + opengraph-image
-// route), so the preview is exactly what WhatsApp/LinkedIn will scrape.
+// Reads the page's own og:* tags (set by the event layout, image from
+// og-image), so the preview is exactly what WhatsApp/LinkedIn will scrape.
 function readLinkPreview(fallback: {
   title: string;
   image?: string;
