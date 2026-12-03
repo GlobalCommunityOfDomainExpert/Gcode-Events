@@ -29,14 +29,16 @@ import { isAdmin, Session } from "@/lib/auth/session";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
 
-// "My Events" only shown to admins (Attending/Organizing) — hidden for
-// everyone else for now, including signed-in non-admins.
+// "My Events": admins get a menu (Attending/Organizing); everyone else signed
+// in gets a plain link to the events they're attending.
 function buildEventsNavLinks(session: Session | null): NavLink[] {
   const base: NavLink[] = [
     { label: "Home", href: "https://gcode.in" },
     { label: "Events", href: "/" },
   ];
-  if (!session || !isAdmin(session)) return base;
+  if (!session) return base;
+  if (!isAdmin(session))
+    return [...base, { label: "My Events", href: "/my-events" }];
   return [
     ...base,
     {
