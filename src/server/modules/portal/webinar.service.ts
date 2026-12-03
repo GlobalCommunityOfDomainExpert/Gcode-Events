@@ -2,6 +2,7 @@ import "server-only";
 import { getMailer } from "@/infrastructure/email";
 import { joinLinkEmail } from "@/server/email/join-link";
 import { AppError } from "@/server/http/errors";
+import { getAuthRepository } from "@/server/modules/auth/auth.repository";
 import { closesAtMs, webinarState } from "@/lib/webinar";
 import { uploadRecordingObject } from "@/infrastructure/storage/oci-object-storage";
 import { readJoinToken, replayUrl, signJoinToken } from "./portal.tokens";
@@ -42,6 +43,12 @@ async function webinarRow(eventId: number): Promise<WebinarRow> {
   const row = await repo.webinar(eventId);
   if (!row) throw new Error("webinar row missing after insert");
   return row;
+}
+
+async function accountName(userId: string | null): Promise<string | null> {
+  if (!userId) return null;
+  const account = await (await getAuthRepository()).findUserById(userId);
+  return account?.full_name ?? null;
 }
 
 const iso = (ms: number | null) =>
@@ -197,6 +204,21 @@ export const webinarService = {
           role: "HOST",
           inviteStatus: "ACCEPTED",
         },
+        // Co-hosts: co-organizers, with the host's powers in the room.
+        ...(await Promise.all(
+          (await repo.teamByEvent(eventId))
+            .filter((m) => m.role === "CO_ORGANIZER")
+            .map(async (m) => ({
+              id: `team-${m.id}`,
+              name: (await accountName(m.user_id)) ?? m.email,
+              title: "Co-host",
+              role: "COHOST" as const,
+              inviteStatus:
+                m.status === "ACTIVE" && m.user_id
+                  ? ("ACCEPTED" as const)
+                  : ("PENDING" as const),
+            })),
+        )),
         ...ps
           .filter(
             (p) =>

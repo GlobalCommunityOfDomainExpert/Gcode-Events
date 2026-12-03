@@ -37,7 +37,7 @@ import {
   closesAtMs,
   DEFAULT_WEBINAR,
   OPENS_BEFORE_MIN,
-  ROLE_LABEL,
+  STAGE_LABEL,
   initials,
   webinarPhase,
   type Speaker,
@@ -865,7 +865,7 @@ function SpeakersCard({
                 </span>
               </span>
               <Badge tone={s.role === "host" ? "primary" : "neutral"} size="sm">
-                {ROLE_LABEL[s.role]}
+                {STAGE_LABEL[s.role]}
               </Badge>
               {s.inviteStatus === "pending" ? (
                 <Badge tone="warning" size="sm">

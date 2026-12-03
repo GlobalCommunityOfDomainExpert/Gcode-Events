@@ -16,6 +16,10 @@ const send = vi.hoisted(() => vi.fn());
 vi.mock("@/infrastructure/email", () => ({
   getMailer: async () => ({ send }),
 }));
+const account = vi.hoisted(() => ({ findUserById: vi.fn() }));
+vi.mock("@/server/modules/auth/auth.repository", () => ({
+  getAuthRepository: async () => account,
+}));
 vi.mock("./portal.repository", () => ({ portalRepository: repo }));
 vi.mock("./webinar.provider", () => provider);
 vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
@@ -273,4 +277,27 @@ it("resend gives a pending invite a new emailed link, only while pending", async
   await expect(teamService.resend(4, "1")).rejects.toMatchObject({
     code: "BAD_REQUEST",
   });
+});
+
+it("a co-organizer invite is accepted only by the invited address", async () => {
+  repo.teamByToken = vi.fn(async () => ({
+    id: 4,
+    event_id: 10,
+    email: "co@x.com",
+    role: "CO_ORGANIZER",
+    status: "INVITED",
+    user_id: null,
+  }));
+  repo.activateTeamMember = vi.fn();
+  const token = "a".repeat(64);
+
+  account.findUserById.mockResolvedValue({ email: "other@x.com" });
+  await expect(teamService.open(token, "7")).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  expect(repo.activateTeamMember).not.toHaveBeenCalled();
+
+  account.findUserById.mockResolvedValue({ email: "Co@X.com" });
+  await teamService.open(token, "7");
+  expect(repo.activateTeamMember).toHaveBeenCalledWith(4, "7");
 });

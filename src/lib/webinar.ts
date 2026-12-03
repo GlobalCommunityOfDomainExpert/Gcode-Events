@@ -26,6 +26,12 @@ export const ROLE_LABEL: Record<WebinarRole, string> = {
   attendee: "Attendee",
 };
 
+export const STAGE_LABEL: Record<Speaker["role"], string> = {
+  host: "Host",
+  cohost: "Co-host",
+  speaker: "Speaker",
+};
+
 /** What each role may do in the room (mapped onto each provider's roles). */
 export const ROLE_CAN: Record<
   WebinarRole,
@@ -74,7 +80,8 @@ export interface Speaker {
   id: string;
   name: string;
   title: string;
-  role: Exclude<WebinarRole, "attendee">;
+  /** How they are listed. A co-host has the host's powers in the room. */
+  role: Exclude<WebinarRole, "attendee"> | "cohost";
   inviteStatus: "accepted" | "pending";
 }
 

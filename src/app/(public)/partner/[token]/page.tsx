@@ -38,6 +38,8 @@ export default function PartnerPage() {
   const { token } = useParams<{ token: string }>();
   const [access, setAccess] = useState<SharedAccess | null>();
   const [error, setError] = useState("");
+  // Why accepting an invite failed, e.g. signed in with another address.
+  const [openError, setOpenError] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -47,7 +49,10 @@ export default function PartnerPage() {
         setAccess(a);
         // Reading the link changes nothing; counting the view and activating
         // an invite is this separate POST.
-        if (!a.expired) void openShared(token).catch(() => {});
+        if (!a.expired)
+          void openShared(token).catch((e: unknown) => {
+            if (live && e instanceof Error) setOpenError(e.message);
+          });
       })
       .catch((e: unknown) => {
         if (!live) return;
@@ -91,7 +96,16 @@ export default function PartnerPage() {
       </div>
     );
 
-  return <PartnerDashboard access={access} token={token} />;
+  return (
+    <>
+      {openError && (
+        <div className="mx-auto max-w-5xl px-4 pt-4">
+          <Banner tone="danger">{openError}</Banner>
+        </div>
+      )}
+      <PartnerDashboard access={access} token={token} />
+    </>
+  );
 }
 
 function PartnerDashboard({

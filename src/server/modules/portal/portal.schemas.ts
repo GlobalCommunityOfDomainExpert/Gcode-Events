@@ -139,7 +139,7 @@ export interface WebinarSettingsResult {
     id: string;
     name: string;
     title: string;
-    role: "HOST" | "SPEAKER";
+    role: "HOST" | "COHOST" | "SPEAKER";
     inviteStatus: "ACCEPTED" | "PENDING";
   }[];
 }

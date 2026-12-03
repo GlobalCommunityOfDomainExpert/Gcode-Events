@@ -38,7 +38,8 @@ const adapt = (r: WebinarSettingsResult): WebinarSettings => ({
     id: s.id,
     name: s.name,
     title: s.title,
-    role: s.role === "HOST" ? "host" : "speaker",
+    role:
+      s.role === "HOST" ? "host" : s.role === "COHOST" ? "cohost" : "speaker",
     inviteStatus: s.inviteStatus === "ACCEPTED" ? "accepted" : "pending",
   })),
 });

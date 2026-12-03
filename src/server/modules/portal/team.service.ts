@@ -2,6 +2,7 @@ import "server-only";
 import { getMailer } from "@/infrastructure/email";
 import { teamInviteEmail } from "@/server/email/team-invite";
 import { AppError } from "@/server/http/errors";
+import { getAuthRepository } from "@/server/modules/auth/auth.repository";
 import { hashToken, newToken } from "./portal.tokens";
 import {
   getEvent,
@@ -36,6 +37,11 @@ async function memberById(id: number) {
   const row = await repo.teamMember(id);
   if (!row) throw AppError.notFound("Team member");
   return row;
+}
+
+async function emailOfAccount(userId: string): Promise<string | null> {
+  const account = await (await getAuthRepository()).findUserById(userId);
+  return account?.email.toLowerCase() ?? null;
 }
 
 /** Best effort: the invite stands if the mail can't be sent. */
@@ -252,7 +258,15 @@ export const teamService = {
     if (m.role === "CO_ORGANIZER" && !userId)
       throw AppError.unauthenticated("Sign in to accept a co-organizer invite");
     if (m.status === "ACTIVE" && (m.user_id || !userId)) return;
-    await repo.activateTeamMember(m.id, userId);
+    // Only the invited address may be bound to the invite: whoever is bound
+    // holds a co-organizer's powers, so a forwarded link must not be enough.
+    const invited =
+      !!userId && (await emailOfAccount(userId)) === m.email.toLowerCase();
+    if (m.role === "CO_ORGANIZER" && !invited)
+      throw AppError.forbidden(
+        `This invite was sent to ${m.email}. Sign in with that account to accept it.`,
+      );
+    await repo.activateTeamMember(m.id, invited ? userId : null);
   },
 
   /** Everything a shared view shows, cut down to the role. Never contacts. */
