@@ -37,7 +37,8 @@ function buildEventsNavLinks(
   canOrganize: boolean,
 ): NavLink[] {
   const base: NavLink[] = [
-    { label: "Home", href: "https://gcode.in" },
+    // Advisory is GCODE's home app; same domain, so a root path (a plain link: see NavLink.site).
+    { label: "Home", href: "/advisory", site: true },
     { label: "Events", href: "/" },
   ];
   if (!session) return base;

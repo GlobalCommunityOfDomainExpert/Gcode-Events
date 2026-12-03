@@ -25,24 +25,25 @@ interface FooterLink {
 const LINK_CLASS = "text-small text-text-secondary hover:text-text-primary";
 
 // The GCODE site's own pages, served on the same domain (gcode.in, uat.gcode.in), so root paths reach them.
+// ?via=footer tells gcode.in this was a choice to browse it: otherwise it sends signed-in people to Advisory.
 const EXPLORE: FooterLink[] = [
   { label: "All events", href: "/" },
-  { label: "GCODE home", href: "/", site: true },
+  { label: "GCODE home", href: "/?via=footer", site: true },
   { label: "GCODE Advisory", href: "/advisory", site: true },
   {
     label: "Solution Architecture",
-    href: "/solution-architecture",
+    href: "/solution-architecture?via=footer",
     site: true,
   },
-  { label: "About Events", href: "/about-events", site: true },
+  { label: "About Events", href: "/about-events?via=footer", site: true },
 ];
 const AUDIENCES: FooterLink[] = [
-  { label: "Startups & MSMEs", href: "/for-startups", site: true },
-  { label: "Institutions", href: "/for-institutions", site: true },
-  { label: "Domain Experts", href: "/for-experts", site: true },
-  { label: "Interns & Freshers", href: "/for-interns", site: true },
-  { label: "Partners", href: "/for-partners", site: true },
-  { label: "Investors", href: "/for-investors", site: true },
+  { label: "Startups & MSMEs", href: "/for-startups?via=footer", site: true },
+  { label: "Institutions", href: "/for-institutions?via=footer", site: true },
+  { label: "Domain Experts", href: "/for-experts?via=footer", site: true },
+  { label: "Interns & Freshers", href: "/for-interns?via=footer", site: true },
+  { label: "Partners", href: "/for-partners?via=footer", site: true },
+  { label: "Investors", href: "/for-investors?via=footer", site: true },
 ];
 
 function FooterLinkGroup({

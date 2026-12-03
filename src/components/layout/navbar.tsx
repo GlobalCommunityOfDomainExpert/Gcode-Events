@@ -21,6 +21,8 @@ export interface NavLink {
   href?: string;
   /** Renders this link as a dropdown with these items instead of a plain link. */
   children?: { label: string; href: string }[];
+  /** Another GCODE app on this domain (e.g. "/advisory"): a plain link, since <Link> would put /events in front. */
+  site?: boolean;
 }
 
 export interface NavbarProps {
@@ -115,6 +117,17 @@ function DesktopNavLinks({ links, pathname }: DesktopNavLinksProps) {
                 href: child.href,
               }))}
             />
+          );
+        }
+        if (link.site) {
+          return (
+            <a
+              key={link.label}
+              href={link.href ?? "#"}
+              className={navLinkClass(false)}
+            >
+              {link.label}
+            </a>
           );
         }
         return (
@@ -219,6 +232,14 @@ function MobileMenuPanel({
                   </Link>
                 ))}
               </div>
+            ) : link.site ? (
+              <a
+                key={link.label}
+                href={link.href ?? "#"}
+                className="text-body block rounded-sm px-2 py-2 font-medium text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                {link.label}
+              </a>
             ) : (
               <Link
                 key={link.label}
