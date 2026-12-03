@@ -1,4 +1,5 @@
 import "server-only";
+import { getSessionUser, isAdmin } from "@/server/auth/session";
 import { AppError } from "@/server/http/errors";
 import { hashToken } from "./portal.tokens";
 import {
@@ -29,13 +30,31 @@ export async function getEvent(eventId: number): Promise<PortalEventRow> {
 export const isOrganizer = (ev: PortalEventRow, userId: string | null) =>
   !!userId && ev.organizer_id === userId;
 
-/** The organizer, or an ACTIVE co-organizer signed in with their account. */
+/** The signed-in caller is this user and an admin. */
+async function isAdminCaller(userId: string): Promise<boolean> {
+  // No request (tests, scripts) means no admin.
+  const me = await getSessionUser().catch(() => null);
+  return me?.userId === userId && isAdmin(me);
+}
+
+/** The organizer or an admin: who may grant and remove co-organizers. */
+export async function isOwner(
+  ev: PortalEventRow,
+  userId: string,
+): Promise<boolean> {
+  return isOrganizer(ev, userId) || isAdminCaller(userId);
+}
+
+/**
+ * The organizer, an admin (who can already edit and delete any event), or an
+ * ACTIVE co-organizer signed in with their account.
+ */
 export async function isManager(
   ev: PortalEventRow,
   userId: string | null,
 ): Promise<boolean> {
   if (!userId) return false;
-  if (isOrganizer(ev, userId)) return true;
+  if (await isOwner(ev, userId)) return true;
   return repo.isActiveCoOrganizer(ev.id, userId);
 }
 

@@ -4,7 +4,7 @@ import { hashToken, newToken } from "./portal.tokens";
 import {
   getEvent,
   isManager,
-  isOrganizer,
+  isOwner,
   requireManager,
   roleCan,
   scopeOf,
@@ -78,7 +78,7 @@ export const teamService = {
     const email = emailRaw.trim().toLowerCase();
     if (!EMAIL.test(email)) throw AppError.badRequest("Enter a valid email");
     // Full edit and email powers stay with the organizer.
-    if (role === "CO_ORGANIZER" && !isOrganizer(ev, userId))
+    if (role === "CO_ORGANIZER" && !(await isOwner(ev, userId)))
       throw AppError.forbidden("Only the organizer can add a co-organizer");
     const token = newToken();
     const added = await repo.addTeamMember({
@@ -98,7 +98,7 @@ export const teamService = {
     const ev = await requireManager(row.event_id, userId);
     if (
       (role === "CO_ORGANIZER" || row.role === "CO_ORGANIZER") &&
-      !isOrganizer(ev, userId)
+      !(await isOwner(ev, userId))
     )
       throw AppError.forbidden("Only the organizer can change a co-organizer");
     await repo.setTeamRole(id, role);
@@ -107,7 +107,7 @@ export const teamService = {
   async remove(id: number, userId: string) {
     const row = await memberById(id);
     const ev = await requireManager(row.event_id, userId);
-    if (row.role === "CO_ORGANIZER" && !isOrganizer(ev, userId))
+    if (row.role === "CO_ORGANIZER" && !(await isOwner(ev, userId)))
       throw AppError.forbidden("Only the organizer can remove a co-organizer");
     await repo.removeTeamMember(id);
   },
