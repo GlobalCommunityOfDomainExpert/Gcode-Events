@@ -194,16 +194,25 @@ function bindConnection(
     sql: string,
     params?: BindParams,
   ): Promise<QueryResult<T>> {
-    return withConnection(async (conn) => {
-      const result = await conn.execute<Record<string, unknown>>(
-        sql,
-        toOracleBinds(params),
-        { outFormat: oracledb.OUT_FORMAT_OBJECT, autoCommit },
-      );
-      return {
-        rows: (result.rows ?? []).map((r) => lowerCaseKeys<T>(r)),
-        rowsAffected: result.rowsAffected ?? 0,
-      };
+    const attempt = () =>
+      withConnection(async (conn) => {
+        const result = await conn.execute<Record<string, unknown>>(
+          sql,
+          toOracleBinds(params),
+          { outFormat: oracledb.OUT_FORMAT_OBJECT, autoCommit },
+        );
+        return {
+          rows: (result.rows ?? []).map((r) => lowerCaseKeys<T>(r)),
+          rowsAffected: result.rowsAffected ?? 0,
+        };
+      });
+    // A read outside a transaction is safe to repeat if the connection died
+    // under it. Writes never are: they may already have happened.
+    const repeatable = autoCommit && /^\s*(SELECT|WITH)\b/i.test(sql);
+    return attempt().catch((err: unknown) => {
+      const lost = DatabaseError.is(err) && err.code === "CONNECTION_FAILED";
+      if (repeatable && lost) return attempt();
+      throw err;
     });
   }
 
@@ -268,6 +277,10 @@ export async function createOracleClient(
       poolMin: config.pool.min,
       poolMax: config.pool.max,
       poolTimeout: config.pool.idleTimeoutSeconds,
+      // Check a connection every time it's handed out, not just after 60s
+      // idle: on serverless, ones cut while the instance slept look fine
+      // until used (NJS-500). A dead one is dropped and replaced.
+      poolPingInterval: 0,
       // Runs once per new physical connection, not per checkout.
       sessionCallback: (
         conn: oracledb.Connection,
