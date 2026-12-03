@@ -62,6 +62,8 @@ beforeEach(() => {
   Object.assign(repo, {
     event: vi.fn(async () => event()),
     isActiveCoOrganizer: vi.fn(async () => false),
+    hasGoneLive: vi.fn(async () => false),
+    recordProviderEvent: vi.fn(async () => true),
     addTeamMember: vi.fn(async () => true),
     teamMember: vi.fn(),
     setTeamRole: vi.fn(),

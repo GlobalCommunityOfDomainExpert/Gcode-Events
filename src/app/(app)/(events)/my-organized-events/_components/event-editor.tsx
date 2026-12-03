@@ -1,5 +1,6 @@
 "use client";
 
+import { parseDurationMs } from "@/lib/duration";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
@@ -389,6 +390,17 @@ export function EventEditor(props: EventEditorProps) {
       : []),
     ...(!data.description.trim()
       ? [{ label: "Description", section: "details" as const }]
+      : []),
+    // The GCODE live room needs a length: it sets the end time and the charges.
+    ...(modes.find((m) => m.id === data.mode)?.code === "ONLINE" &&
+    !data.participationLink.trim() &&
+    parseDurationMs(data.duration) === null
+      ? [
+          {
+            label: 'Duration (e.g. "2 hours")',
+            section: "schedule" as const,
+          },
+        ]
       : []),
   ];
   const valid = missing.length === 0;

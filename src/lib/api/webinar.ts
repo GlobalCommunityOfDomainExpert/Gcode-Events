@@ -110,6 +110,8 @@ export interface LiveAccess {
   /** Interactive: everyone may publish. Livestream: attendees only watch. */
   audience: "interactive" | "livestream";
   live: boolean;
+  /** The host has gone live at least once. */
+  started: boolean;
   notice?: string;
   /** Present only for ticket holders, whenever the organizer has set it. */
   slidesUrl?: string;
@@ -141,6 +143,7 @@ export async function getLiveAccess(
     audience: r.audience,
     state: r.state,
     live: r.live,
+    started: r.started,
     notice: r.notice ?? undefined,
     slidesUrl: r.slidesUrl ?? undefined,
     replay: r.replay

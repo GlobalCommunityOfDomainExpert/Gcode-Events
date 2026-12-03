@@ -6,6 +6,7 @@
 
 import type { EventDetailData } from "@/lib/zod/event";
 import { toIsoTimestamp } from "@/lib/datetime/ist";
+import { endFromDuration } from "@/lib/duration";
 
 // EVENTS column values, keyed by column name (= GCODE_EVENTS_API
 // create_event/update_event parameter minus "p_"). title/event_type_id/
@@ -89,6 +90,11 @@ export function toEventColumns(data: EventDetailData): EventColumns {
     description: data.description || undefined,
     // update_event can't clear a date (NVL): blank keeps the saved one.
     start_date: toIsoTimestamp(data.date, data.time) ?? null,
+    // No end time is asked for: it is the start plus the Duration.
+    end_date: endFromDuration(
+      toIsoTimestamp(data.date, data.time),
+      data.duration,
+    ),
     registration_start: data.attendeeRegistrationOpens
       ? toIsoTimestamp(data.attendeeRegistrationOpens)
       : undefined,

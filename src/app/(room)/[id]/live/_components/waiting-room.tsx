@@ -172,6 +172,7 @@ export function WaitingRoom({
   event,
   role,
   notice,
+  delayed,
   name,
   when,
   backstage,
@@ -182,6 +183,8 @@ export function WaitingRoom({
   role: WebinarRole;
   audience: "interactive" | "livestream";
   notice?: string;
+  /** The start time has passed and the host has not gone live. */
+  delayed: boolean;
   name: string;
   when: string;
   backstage: boolean;
@@ -308,6 +311,11 @@ export function WaitingRoom({
           </span>
         </div>
 
+        {delayed && (
+          <p role="status" className="text-small rounded-md bg-white/10 p-3">
+            The session hasn&apos;t started yet. It may be delayed or cancelled.
+          </p>
+        )}
         {notice && (
           <p
             role="status"

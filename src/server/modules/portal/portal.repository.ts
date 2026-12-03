@@ -464,6 +464,16 @@ export function createPortalRepository(source: DbSource = standalone) {
       }
     },
 
+    async hasGoneLive(eventId: number): Promise<boolean> {
+      const db = await source();
+      return !!(await db.queryOne(
+        `SELECT 1 AS found FROM gcode_event_live_events
+          WHERE event_id = :eventId AND kind = 'live_started'
+          FETCH FIRST 1 ROWS ONLY`,
+        { eventId },
+      ));
+    },
+
     /** False when this provider event was already recorded (a replay). */
     async recordProviderEvent(e: {
       eventId: number;

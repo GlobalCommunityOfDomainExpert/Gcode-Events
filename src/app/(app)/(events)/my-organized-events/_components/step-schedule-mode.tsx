@@ -248,7 +248,7 @@ export function StepScheduleMode({ data, onChange }: StepScheduleModeProps) {
         <FormField
           label="Duration"
           htmlFor="event-duration"
-          hint="Shown in place of Time on the event page when Time is left blank."
+          hint="Sets when the event ends. Required for the GCODE live room."
         >
           <Input
             id="event-duration"

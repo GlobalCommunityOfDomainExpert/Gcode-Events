@@ -2,7 +2,7 @@ import "server-only";
 import { getMailer } from "@/infrastructure/email";
 import { joinLinkEmail } from "@/server/email/join-link";
 import { AppError } from "@/server/http/errors";
-import { CLOSES_AFTER_MIN, webinarState } from "@/lib/webinar";
+import { closesAtMs, webinarState } from "@/lib/webinar";
 import { uploadRecordingObject } from "@/infrastructure/storage/oci-object-storage";
 import { readJoinToken, replayUrl, signJoinToken } from "./portal.tokens";
 import { getEvent, isManager, requireManager, utcMs } from "./portal.access";
@@ -281,6 +281,8 @@ export const webinarService = {
       audience: w.audience,
       state,
       live: !!w.is_live,
+      // Whether the host ever went live: tells "ended" from "never happened".
+      started: !!w.is_live || (await repo.hasGoneLive(eventId)),
       notice: w.notice,
       // For ticket holders only: shown while the host is on a break and after.
       slidesUrl: holder ? w.slides_url : null,
@@ -326,7 +328,7 @@ export const webinarService = {
     // opens an empty room.
     if (role === "attendee" && !w.is_live) return { mode: "wait" };
     const room = await ensureRoom(w, ev);
-    const end = (utcMs(ev.end_ist) ?? Date.now()) + CLOSES_AFTER_MIN * 60_000;
+    const end = closesAtMs(utcMs(ev.end_ist) ?? Date.now());
     // Short expiry: until the room closes plus 15 minutes, never over 12 hours.
     const ttl = Math.min(
       12 * 3600,
@@ -389,6 +391,13 @@ export const webinarService = {
         recording = 1;
       }
       await save({ is_live: 1, is_recording: recording, hls_url: hls });
+      // Our own record, so it doesn't depend on the provider's webhook.
+      await repo.recordProviderEvent({
+        eventId,
+        providerEventId: `app:go-live:${eventId}`,
+        kind: "live_started",
+        participantId: null,
+      });
     } else if (action === "stop") {
       if (w.audience === "livestream") await provider.stopStream(room);
       await save({ is_live: 0, hls_url: null });
@@ -498,8 +507,7 @@ export const webinarService = {
       throw AppError.notFound("Registration");
 
     // Valid until the room closes plus a day, so a late open still works.
-    const end =
-      (utcMs(ev.end_ist) ?? Date.now()) + (CLOSES_AFTER_MIN + 24 * 60) * 60_000;
+    const end = closesAtMs(utcMs(ev.end_ist) ?? Date.now()) + 24 * 3_600_000;
     const url = `${origin.replace(/\/$/, "")}/${eventId}/live?t=${signJoinToken(eventId, pid, end)}`;
     const start = utcMs(ev.start_ist);
     const mailer = await getMailer();

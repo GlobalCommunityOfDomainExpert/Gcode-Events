@@ -22,6 +22,7 @@ import {
 } from "./_components/screens";
 import { WaitingRoom } from "./_components/waiting-room";
 import { withBasePath } from "@/lib/base-path";
+import { serverNow } from "@/lib/server-time";
 
 // The one door to a webinar: /<id>/live.
 //
@@ -176,6 +177,7 @@ function WebinarLive() {
       <EndedScreen
         event={event}
         replay={access.replay}
+        started={access.started}
         slidesUrl={access.slidesUrl}
       />,
     );
@@ -199,6 +201,12 @@ function WebinarLive() {
       role={role}
       audience={access.audience}
       notice={access.notice}
+      delayed={
+        !access.live &&
+        !access.started &&
+        !!event.startDateIso &&
+        serverNow() > new Date(event.startDateIso)
+      }
       name={session?.fullName || "Guest"}
       when={when}
       backstage={state === "BACKSTAGE"}

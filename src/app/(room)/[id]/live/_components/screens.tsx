@@ -170,13 +170,36 @@ export function EndedScreen({
   event,
   replay,
   slidesUrl: slidesOnly,
+  started,
 }: {
   event: Event;
+  /** False when the host never went live. */
+  started: boolean;
   replay?: { url: string; slidesUrl?: string };
   /** Slides the organizer shared, shown even when there is no replay. */
   slidesUrl?: string;
 }) {
   const slidesUrl = replay?.slidesUrl ?? slidesOnly;
+  if (!started)
+    return (
+      <RoomPanel>
+        <p className="text-small font-bold tracking-widest text-white/60 uppercase">
+          Did not start
+        </p>
+        <h1 className="text-display leading-tight font-extrabold">
+          This session was delayed or cancelled
+        </h1>
+        <p className="text-body text-white/70">
+          The host never went live. Check the event page for a new date, or
+          contact the organizer.
+        </p>
+        <div className="flex flex-wrap gap-3 pt-1">
+          <Link href={`/${event.id}`} className={btnOnDark}>
+            <Icon icon={ArrowLeft} size="sm" /> Back to event
+          </Link>
+        </div>
+      </RoomPanel>
+    );
   return (
     <main className="mx-auto w-full max-w-5xl flex-1 space-y-8 px-4 pb-10 sm:px-6">
       <div>

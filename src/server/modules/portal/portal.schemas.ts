@@ -183,6 +183,7 @@ export interface LiveAccessResult {
   audience: "interactive" | "livestream";
   state: "EARLY" | "BACKSTAGE" | "OPEN" | "ENDED";
   live: boolean;
+  started: boolean;
   notice: string | null;
   slidesUrl: string | null;
   replay: { url: string; slidesUrl: string | null } | null;

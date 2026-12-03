@@ -34,7 +34,7 @@ import {
   type HostAction,
 } from "@/lib/api/webinar";
 import {
-  CLOSES_AFTER_MIN,
+  closesAtMs,
   DEFAULT_WEBINAR,
   OPENS_BEFORE_MIN,
   ROLE_LABEL,
@@ -47,6 +47,8 @@ import {
   type WebinarSettings,
 } from "@/lib/webinar";
 import { useOrganizedEvent } from "../../_components/event-context";
+import { parseDurationMs } from "@/lib/duration";
+import { estimateVideoCost } from "@/lib/video-cost";
 import { appUrl } from "@/lib/base-path";
 
 // Organizer's live room (see lib/webinar.ts for the provider-neutral contract).
@@ -149,6 +151,10 @@ export default function WebinarPage() {
   const startIso = event.startDateIso;
   const endIso = event.endDateIso;
   const phase = webinarPhase(startIso, endIso, status, now);
+  const spanMs =
+    parseDurationMs(event.durationText ?? "") ??
+    (startIso && endIso ? Date.parse(endIso) - Date.parse(startIso) : 0);
+  const minutes = Math.max(0, Math.round(spanMs / 60_000));
   const base = `/my-organized-events/${event.id}`;
   const door = `/${event.id}/live`;
 
@@ -279,6 +285,7 @@ export default function WebinarPage() {
           startIso={startIso}
           endIso={endIso}
           expected={event.capacity ?? 0}
+          minutes={minutes}
           editHref={`${base}/edit`}
           speakersHref={`${base}/panelists?invite=1`}
         />
@@ -350,6 +357,7 @@ function SetupPhase({
   startIso,
   endIso,
   expected,
+  minutes,
   editHref,
   speakersHref,
 }: {
@@ -367,9 +375,11 @@ function SetupPhase({
   startIso: string | null | undefined;
   endIso: string | null | undefined;
   speakersHref: string;
+  /** Session length; 0 when no duration is set. */
+  minutes: number;
+  editHref: string;
   /** Ticket capacity — what the room has to hold at once. */
   expected: number;
-  editHref: string;
 }) {
   const [restream, setRestream] = useState(config.restreamUrl ?? "");
   const set = <K extends RoomKey>(k: K, v: WebinarConfig[K]) =>
@@ -430,8 +440,10 @@ function SetupPhase({
     ["Starts", startIso ? at(startIso) : "Start time", "Go live when ready"],
     [
       "Room closes",
-      endIso ? at(endIso, CLOSES_AFTER_MIN) : `${CLOSES_AFTER_MIN} min after`,
-      `${CLOSES_AFTER_MIN} min after the end`,
+      endIso
+        ? at(new Date(closesAtMs(Date.parse(endIso))).toISOString())
+        : "Midnight",
+      "When you press End, otherwise after the event date",
     ],
   ];
 
@@ -590,6 +602,15 @@ function SetupPhase({
       </div>
 
       <aside className="space-y-6 lg:sticky lg:top-6">
+        <CostCard
+          minutes={minutes}
+          editHref={editHref}
+          audience={draft.audience}
+          recording={draft.recording}
+          stage={Math.max(1, speakers.length)}
+          capacity={expected}
+          roomLimit={roomLimit}
+        />
         <section className={card}>
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-text-primary font-bold">Ready for the day?</h3>
@@ -690,6 +711,80 @@ function SetupPhase({
         </section>
       </aside>
     </div>
+  );
+}
+
+// What the video provider will charge for this session, if the room fills.
+function CostCard({
+  minutes,
+  editHref,
+  audience,
+  recording,
+  stage,
+  capacity,
+  roomLimit,
+}: {
+  minutes: number;
+  editHref: string;
+  audience: WebinarConfig["audience"];
+  recording: boolean;
+  stage: number;
+  capacity: number;
+  roomLimit: WebinarSettings["roomLimit"];
+}) {
+  if (!minutes)
+    return (
+      <section className={card} role="alert">
+        <h3 className="text-warning flex items-center gap-2 font-bold">
+          <Icon icon={CircleAlert} size="sm" /> Set the duration
+        </h3>
+        <p className="text-small text-text-secondary mt-1">
+          This event has no length yet. Video charges are worked out from the
+          duration and the number of people.
+        </p>
+        <Link
+          href={editHref}
+          className="text-primary text-small mt-2 inline-block font-semibold hover:underline"
+        >
+          Add it in Edit details
+        </Link>
+      </section>
+    );
+  const room =
+    audience === "interactive"
+      ? Math.max(0, roomLimit.interactive - stage)
+      : roomLimit.webinarViewers;
+  const attendees = capacity ? Math.min(capacity, room) : room;
+  const { lines, totalUsd } = estimateVideoCost({
+    audience,
+    minutes,
+    stage,
+    attendees,
+    recording,
+  });
+  return (
+    <section className={card}>
+      <h3 className="text-text-primary font-bold">Estimated video charges</h3>
+      <p className="text-small text-text-secondary mt-1">
+        {minutes} minutes, with every place taken.
+      </p>
+      <dl className="text-small mt-3 space-y-1">
+        {lines.map((l) => (
+          <div key={l.label} className="flex justify-between gap-3">
+            <dt className="text-text-secondary">{l.label}</dt>
+            <dd className="tabular-nums">${l.usd.toFixed(2)}</dd>
+          </div>
+        ))}
+        <div className="border-border-light text-text-primary flex justify-between gap-3 border-t pt-2 font-bold">
+          <dt>Total</dt>
+          <dd className="tabular-nums">${totalUsd.toFixed(2)}</dd>
+        </div>
+      </dl>
+      <p className="text-small text-text-secondary mt-3">
+        An estimate in US dollars at list rates. The platform fee is not
+        included yet. Nothing is charged to you today.
+      </p>
+    </section>
   );
 }
 

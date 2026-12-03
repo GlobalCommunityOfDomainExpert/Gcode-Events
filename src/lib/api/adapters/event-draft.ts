@@ -2,6 +2,7 @@
 // preview details for the live preview, the saved event → draft prefill,
 // and draft → create/timeline payloads.
 
+import { endFromDuration } from "@/lib/duration";
 import { EventDetailData } from "@/lib/zod/event";
 import type {
   EventDetail,
@@ -84,7 +85,7 @@ export function draftToPreviewDetail(
   data: EventDetailData,
 ): EventDetail {
   const start = toIsoTimestamp(data.date, data.time) ?? null;
-  // The draft has no end date — keep the saved event's length and move it
+  // With no readable Duration, keep the saved event's length and move it
   // with the start, so a multi-day event stays multi-day in the preview.
   let end = base.endDate;
   if (start && base.startDate && base.endDate) {
@@ -94,6 +95,7 @@ export function draftToPreviewDetail(
   } else if (!start) {
     end = null;
   }
+  end = endFromDuration(start, data.duration) ?? end;
   const participant = data.participantRegistrationEnabled;
   const isoOrNull = (date: string) =>
     date ? (toIsoTimestamp(date) ?? null) : null;

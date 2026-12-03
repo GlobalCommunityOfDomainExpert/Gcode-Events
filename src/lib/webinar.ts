@@ -54,8 +54,21 @@ export const OPENS_BEFORE_MIN: Record<WebinarRole, number> = {
   speaker: 30,
   attendee: 15,
 };
-/** The room closes this long after the scheduled end. */
+/**
+ * The room does not close on the scheduled end time: sessions run late or
+ * start late. It closes when the host ends it, or once the event's end DATE
+ * (India time) is over, and never sooner than this after the scheduled end.
+ */
 export const CLOSES_AFTER_MIN = 15;
+
+const IST_OFFSET_MS = 5.5 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+export function closesAtMs(endMs: number): number {
+  const midnight =
+    (Math.floor((endMs + IST_OFFSET_MS) / DAY_MS) + 1) * DAY_MS - IST_OFFSET_MS;
+  return Math.max(midnight, endMs + CLOSES_AFTER_MIN * 60_000);
+}
 
 export interface Speaker {
   id: string;
@@ -174,7 +187,7 @@ export function webinarState(
   const start = new Date(startIso).getTime();
   const end = new Date(endIso ?? startIso).getTime();
   const t = now.getTime();
-  if (t > end + CLOSES_AFTER_MIN * 60_000) return "ENDED";
+  if (t > closesAtMs(end)) return "ENDED";
   if (t >= start - OPENS_BEFORE_MIN.attendee * 60_000) return "OPEN";
   if (role !== "attendee" && t >= start - OPENS_BEFORE_MIN[role] * 60_000)
     return "BACKSTAGE";
