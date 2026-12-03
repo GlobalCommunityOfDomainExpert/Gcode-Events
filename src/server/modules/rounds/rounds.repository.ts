@@ -68,7 +68,7 @@ const ROUND_VALUES = {
   sortOrder: ":sortOrder",
   name: ":name",
   description: ":description",
-  mode: ":mode",
+  mode: ":roundMode",
   shortlistCount: ":shortlistCount",
   startTime: `TO_TIMESTAMP_TZ(:startTime, ${TZ_STAMP})`,
   endTime: `TO_TIMESTAMP_TZ(:endTime, ${TZ_STAMP})`,
@@ -77,6 +77,10 @@ const ROUND_VALUES = {
   judgeScoringEnabled: ":judgeScoringEnabled",
   audienceScoringEnabled: ":audienceScoringEnabled",
 };
+
+// MODE is a reserved word in Oracle: it can be neither an unquoted alias
+// nor, safely, a bind name.
+const roundBinds = ({ mode, ...r }: RoundWrite) => ({ ...r, roundMode: mode });
 
 // Binds for an IN-list of ids: ":k0, :k1, …" plus their values. An empty
 // list becomes "NULL", which matches nothing.
@@ -92,7 +96,7 @@ export function createRoundsRepository(source: DbSource = standalone) {
       const db = await source();
       const { rows } = await db.query<RoundRow>(
         `SELECT r.id, r.event_id, r.sort_order, r.name, r.description,
-                r.round_mode AS mode, r.start_time, r.end_time,
+                r.round_mode AS "MODE", r.start_time, r.end_time,
                 NVL(r.judge_weight, 70) AS judge_weight,
                 NVL(r.audience_weight, 30) AS audience_weight,
                 r.judge_scoring_enabled, r.audience_scoring_enabled,
@@ -126,7 +130,7 @@ export function createRoundsRepository(source: DbSource = standalone) {
       const updated = await db.execute(
         `UPDATE gcode_event_rounds SET ${set}, updated_on = SYSTIMESTAMP
           WHERE id = :id AND event_id = :eventId`,
-        { ...r, id, eventId },
+        { ...roundBinds(r), id, eventId },
       );
       return updated > 0;
     },
@@ -139,7 +143,7 @@ export function createRoundsRepository(source: DbSource = standalone) {
            (event_id, ${keys.map((k) => COLUMN[k]).join(", ")})
          VALUES (:eventId, ${keys.map((k) => ROUND_VALUES[k]).join(", ")})
          RETURNING id INTO :id`,
-        { ...r, eventId, id: { out: "number" } },
+        { ...roundBinds(r), eventId, id: { out: "number" } },
       );
       return out.id;
     },
