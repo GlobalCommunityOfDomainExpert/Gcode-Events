@@ -13,7 +13,6 @@ import {
   listEventTimeline,
   getEventQuestions,
 } from "@/lib/api/events";
-import { listEventRounds } from "@/lib/api/rounds";
 import {
   toEventDraft,
   attachAdvancedQuestionConfiguration,
@@ -35,30 +34,20 @@ export default function EditOrganizedEventPage() {
     void (async () => {
       setStatus("loading");
       try {
-        const [
-          detail,
-          timeline,
-          rounds,
-          questions,
-          links,
-          media,
-          faqs,
-          partners,
-        ] = await Promise.all([
-          getEvent(params.id),
-          listEventTimeline(params.id),
-          listEventRounds(params.id),
-          getEventQuestions(params.id),
-          listEventSocialLinks(params.id),
-          listEventMedia(params.id),
-          listEventFaqs(params.id),
-          listEventPartners(params.id),
-        ]);
+        const [detail, timeline, questions, links, media, faqs, partners] =
+          await Promise.all([
+            getEvent(params.id),
+            listEventTimeline(params.id),
+            getEventQuestions(params.id),
+            listEventSocialLinks(params.id),
+            listEventMedia(params.id),
+            listEventFaqs(params.id),
+            listEventPartners(params.id),
+          ]);
         if (cancelled) return;
         const draft = toEventDraft(
           detail,
           timeline,
-          rounds,
           questions.questions,
           links,
           media,

@@ -11,7 +11,6 @@ const questions = vi.hoisted(
   () => ({}) as Record<string, ReturnType<typeof vi.fn>>,
 );
 const savedQuestions = vi.hoisted(() => ({ value: [] as unknown[] }));
-const rounds = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock("@/server/db/transaction", () => ({
   transaction: async (work: (tx: unknown) => unknown) => work({}),
@@ -37,12 +36,6 @@ vi.mock("@/server/modules/questions/questions.service", () => {
     saveAdvancedConfiguration: forward("saveAdvancedConfiguration"),
   };
 });
-vi.mock("@/server/modules/rounds/rounds.repository", () => ({
-  createRoundsRepository: () => ({}),
-}));
-vi.mock("@/server/modules/rounds/rounds.service", () => ({
-  replaceRounds: rounds.replace,
-}));
 
 const { eventsWriteService } = await import("./events.write.service");
 
@@ -155,7 +148,6 @@ describe("create", () => {
       { url: "https://a/1.png", sortOrder: 0 },
     ]);
     expect(childItems("timeline")).toBeDefined();
-    expect(rounds.replace).toHaveBeenCalledWith(expect.anything(), 42, []);
     expect(questions.replace).toHaveBeenCalled(); // always on create
     expect(events.assignCategory.mock.calls).toEqual([
       [42, 1],
@@ -316,9 +308,7 @@ describe("update", () => {
       { draft: draft({ questions: [edited] as never }) },
       admin,
     );
-    expect(questions.replace.mock.calls[0][1][0].prompt).toBe(
-      "Hoodie size?",
-    );
+    expect(questions.replace.mock.calls[0][1][0].prompt).toBe("Hoodie size?");
   });
 
   it("diffs categories against the database", async () => {

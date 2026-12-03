@@ -9,14 +9,12 @@ import type {
   EventPartnerItem,
   EventTimelineEntry,
 } from "@/server/modules/events/events.schemas";
-import type { EventRound as EventRoundDto } from "@/server/modules/rounds/rounds.schemas";
 import type { EventQuestion as EventQuestionDto } from "@/server/modules/questions/questions.schemas";
 import { stagesJson } from "@/lib/event-draft/payloads";
 import { adaptTimelineItem, parseStages } from "./event";
 import { resolveImageUrl } from "./format";
 import { istDate, istTime, toIsoTimestamp } from "@/lib/datetime/ist";
 import { adaptEventQuestion } from "./questions";
-import { adaptEventRound } from "./rounds";
 
 // Stand-in saved row for a brand-new event, so the editor's preview has
 // server-owned values (no registrations yet) to overlay the draft onto.
@@ -149,7 +147,6 @@ export function draftToPreviewDetail(
 export function toEventDraft(
   detail: EventDetail,
   timeline: EventTimelineEntry[] = [],
-  rounds: EventRoundDto[] = [],
   questions: EventQuestionDto[] = [],
   socialLinks: { platform: string; url: string }[] = [],
   media: { url: string }[] = [],
@@ -224,28 +221,8 @@ export function toEventDraft(
         dayLabel: item.dayLabel ?? "",
       };
     }),
-    rounds: rounds.map((row) => {
-      const item = adaptEventRound(row);
-      return {
-        id: row.id,
-        name: item.name,
-        description: item.description,
-        mode: row.mode,
-        rubric: item.rubric.map((c) => ({
-          id: Number(c.id),
-          label: c.label,
-          maxScore: c.maxScore,
-        })),
-        shortlistCount: item.shortlistCount ?? 0,
-        date: item.startTime ? istDate(item.startTime) : "",
-        startTime: item.startTime ? istTime(item.startTime) : "",
-        endTime: item.endTime ? istTime(item.endTime) : "",
-        judgeWeight: item.judgeWeight,
-        audienceWeight: item.audienceWeight,
-        judgeScoringEnabled: item.judgeScoringEnabled,
-        audienceScoringEnabled: item.audienceScoringEnabled,
-      };
-    }),
+    // Owned by the dashboard's Rounds page; saving an event leaves them alone.
+    rounds: [],
     certificate: detail.certificateOffered,
     audioRecordingEnabled: detail.audioRecordingEnabled,
     audioRecordingAppliesTo: detail.audioRecordingAppliesTo,

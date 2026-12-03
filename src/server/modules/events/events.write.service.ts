@@ -8,7 +8,6 @@ import {
   toAdvancedQuestionConfiguration,
   toEventColumns,
   toQuestionsPayload,
-  toRoundsPayload,
   toTimelinePayload,
   type EventColumns,
   type QuestionPayloadItem,
@@ -26,11 +25,6 @@ import {
   setAdvancedEnabled,
 } from "@/server/modules/questions/questions.service";
 import {
-  createRoundsRepository,
-  type RoundsRepository,
-} from "@/server/modules/rounds/rounds.repository";
-import { replaceRounds } from "@/server/modules/rounds/rounds.service";
-import {
   createEventsRepository,
   type EventsRepository,
 } from "./events.repository";
@@ -42,7 +36,7 @@ import type {
 import { BASE_PATH } from "@/lib/base-path";
 
 // Organizer writes. Saving an event used to be ~10 separate browser calls
-// (row, links, media, timeline, rounds, questions, re-read questions,
+// (row, links, media, timeline, questions, re-read questions,
 // advanced tree, FAQs, categories); a failure part-way left a half-saved
 // event. Now it's one request and one transaction: all of it or none.
 //
@@ -84,7 +78,6 @@ export const eventsWriteService = {
     return transaction(async (tx) => {
       const events = createEventsRepository(within(tx));
       const questions = createQuestionsRepository(within(tx));
-      const rounds = createRoundsRepository(within(tx));
 
       const id = await events.create(
         {
@@ -94,7 +87,7 @@ export const eventsWriteService = {
         },
         { createdBy: actor(user), organizerId: user.userId },
       );
-      await saveChildren(events, questions, rounds, id, draft, null);
+      await saveChildren(events, questions, id, draft, null);
       return { id };
     });
   },
@@ -111,7 +104,6 @@ export const eventsWriteService = {
     return transaction(async (tx) => {
       const events = createEventsRepository(within(tx));
       const questions = createQuestionsRepository(within(tx));
-      const rounds = createRoundsRepository(within(tx));
 
       const saved = await events.getById(id);
       if (!saved) throw AppError.notFound("Event");
@@ -142,7 +134,7 @@ export const eventsWriteService = {
         },
         actor(user),
       );
-      await saveChildren(events, questions, rounds, id, draft, previous);
+      await saveChildren(events, questions, id, draft, previous);
       return { id };
     });
   },
@@ -256,7 +248,6 @@ function timelineTime(iso: string | null): string | null {
 async function saveChildren(
   events: EventsRepository,
   questions: QuestionsRepository,
-  rounds: RoundsRepository,
   id: number,
   draft: EventDetailData,
   previous: Previous | null,
@@ -285,10 +276,6 @@ async function saveChildren(
     })),
   );
 
-  // TODO(rounds): rounds belong to the Rounds tab, not the event editor —
-  // drop this once that page owns them.
-  await replaceRounds(rounds, id, toRoundsPayload(draft));
-
   // replace_questions deletes and recreates every question (and with them
   // submitted answers), so it only runs when the questions really changed.
   const questionsPayload = toQuestionsPayload(draft);
@@ -296,8 +283,7 @@ async function saveChildren(
     !previous ||
     JSON.stringify(questionsPayloadOf(previous.questions)) !==
       JSON.stringify(questionsPayload);
-  if (questionsChanged)
-    await replaceQuestions(questions, id, questionsPayload);
+  if (questionsChanged) await replaceQuestions(questions, id, questionsPayload);
 
   await saveAdvancedQuestions(
     questions,

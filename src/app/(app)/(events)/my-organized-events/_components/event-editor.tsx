@@ -21,7 +21,6 @@ import {
   RotateCcw,
   Smartphone,
   Ticket,
-  Trophy,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -72,8 +71,6 @@ import {
 import { StepPartners } from "./step-partners";
 import { StepTerms } from "./step-terms";
 import { StepFaqs } from "./step-faqs";
-// TODO(dashboard-port): remove the Rounds tab once the dashboard Rounds page exists.
-import { StepRounds } from "./step-rounds";
 import {
   createEventFromDraft,
   updateEventFromDraft,
@@ -95,9 +92,7 @@ type SectionId =
   | "faqs"
   | "links"
   | "partners"
-  | "info"
-  // TODO(dashboard-port): remove once the dashboard Rounds page exists.
-  | "rounds";
+  | "info";
 
 interface SectionDef {
   id: SectionId;
@@ -181,15 +176,6 @@ const SECTIONS: SectionDef[] = [
     icon: ClipboardList,
     onPage: false,
   },
-  // TODO(dashboard-port): remove once the dashboard Rounds page exists.
-  {
-    id: "rounds",
-    tab: "Rounds",
-    title: "Rounds",
-    hint: "Screening, semi-finals and finals, with scoring rubrics.",
-    icon: Trophy,
-    onPage: false,
-  },
 ];
 
 // Readable names for the unsaved-changes list.
@@ -216,7 +202,6 @@ const FIELD_LABELS: Partial<Record<keyof EventDetailData, string>> = {
   faqs: "FAQs",
   partners: "Partners",
   stages: "Days & format",
-  rounds: "Rounds",
   advancedAdditionalQuestionsEnabled: "Follow-up questions",
   questions: "Registration questions",
   eligibility: "Who it's for",
@@ -246,8 +231,6 @@ function sectionOf(key: keyof EventDetailData): SectionId | null {
     key.startsWith("audioRecording")
   )
     return "info";
-  // TODO(dashboard-port): remove with the Rounds tab.
-  if (key === "rounds") return "rounds";
   if (key === "terms" || key === "eligibility") return "terms";
   if (
     [
@@ -365,8 +348,7 @@ export function EventEditor(props: EventEditorProps) {
     () => Object.fromEntries(statuses.map((s) => [s.id, s.code])),
     [statuses],
   );
-  const statusId = (code: string) =>
-    statuses.find((s) => s.code === code)?.id;
+  const statusId = (code: string) => statuses.find((s) => s.code === code)?.id;
   const isDraft = !isEdit || statusCodes[baseDetail.statusId] === "DRAFT";
 
   // ---------------------------------------------- changes + required fields
@@ -572,9 +554,6 @@ export function EventEditor(props: EventEditorProps) {
             onAudienceChange={setFormFor}
           />
         );
-      // TODO(dashboard-port): remove with the Rounds tab.
-      case "rounds":
-        return <StepRounds data={data} onChange={update} />;
     }
   }
 

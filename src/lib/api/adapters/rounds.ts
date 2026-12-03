@@ -59,8 +59,7 @@ export function adaptRoundScore(row: RoundScoreDto): RoundScore {
 }
 
 // GCODE_EVENT_ROUNDS rows -> the editable round form shape (RoundsEditor).
-// Used by the dashboard's Rounds page, which owns round configuration. Same
-// mapping toEventDraft applies to its `rounds` argument, except that a round
+// Used by the dashboard's Rounds page, which owns round configuration. A round
 // with only an end (e.g. "results by 26 Nov") still gets a day.
 export function toRoundsDraft(
   rounds: EventRoundDto[],

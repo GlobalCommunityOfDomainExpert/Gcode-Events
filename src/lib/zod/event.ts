@@ -49,22 +49,29 @@ const eventSocialLinkSchema = z.object({
 });
 
 type EventQuestionOptionInput = {
-  id: number | null; settingId?: number | null; label: string; advancedEnabled: boolean; advancedRequired: boolean;
+  id: number | null;
+  settingId?: number | null;
+  label: string;
+  advancedEnabled: boolean;
+  advancedRequired: boolean;
   advancedOptions: EventQuestionOptionInput[];
 };
-const eventQuestionOptionSchema: z.ZodType<EventQuestionOptionInput> = z.lazy(() => z.object({
-  // Existing GCODE_EVENT_QUESTION_OPTIONS.ID, null for an option added in
-  // this edit session — id isn't actually used on save (replace_questions
-  // is a full delete-then-reinsert, so it never updates in place like
-  // rounds/rubric aspire to), kept only so an existing option can be
-  // matched back up after a save+refetch round-trip.
-  id: z.number().nullable().default(null),
-  settingId: z.number().nullable().default(null),
-  label: z.string().default(""),
-  advancedEnabled: z.boolean().default(false),
-  advancedRequired: z.boolean().default(false),
-  advancedOptions: z.array(eventQuestionOptionSchema).default([]),
-}));
+const eventQuestionOptionSchema: z.ZodType<EventQuestionOptionInput> = z.lazy(
+  () =>
+    z.object({
+      // Existing GCODE_EVENT_QUESTION_OPTIONS.ID, null for an option added in
+      // this edit session — id isn't actually used on save (replace_questions
+      // is a full delete-then-reinsert, so it never updates in place like
+      // rounds/rubric aspire to), kept only so an existing option can be
+      // matched back up after a save+refetch round-trip.
+      id: z.number().nullable().default(null),
+      settingId: z.number().nullable().default(null),
+      label: z.string().default(""),
+      advancedEnabled: z.boolean().default(false),
+      advancedRequired: z.boolean().default(false),
+      advancedOptions: z.array(eventQuestionOptionSchema).default([]),
+    }),
+);
 
 const eventQuestionSchema = z.object({
   // Existing GCODE_EVENT_QUESTIONS.ID, null for a question added in this
@@ -108,13 +115,13 @@ const eventRoundItemSchema = z.object({
   startTime: z.string().default(""),
   endTime: z.string().default(""),
   // Live final-score blend weights — only meaningful when both toggles below
-  // are on. The step-rounds UI keeps these two summed to 100 by construction
+  // are on. The rounds editor keeps these two summed to 100 by construction
   // (editing one sets the other to 100 - value), not enforced server-side.
   judgeWeight: z.number().default(70),
   audienceWeight: z.number().default(30),
   // Offline-round-only toggles (Online judge scoring via rubric is always
   // on, no toggle needed there). judgeScoringEnabled=true requires at least
-  // one rubric criterion — enforced by the step-rounds UI before it lets the
+  // one rubric criterion — enforced by the rounds editor before it lets the
   // wizard proceed, not by this schema. Both false = no scoring mechanism
   // for this round at all; Shortlist/Reject stays fully manual.
   judgeScoringEnabled: z.boolean().default(false),
