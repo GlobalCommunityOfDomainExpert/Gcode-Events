@@ -282,7 +282,13 @@ export const webinarService = {
       state,
       live: !!w.is_live,
       // Whether the host ever went live: tells "ended" from "never happened".
-      started: !!w.is_live || (await repo.hasGoneLive(eventId)),
+      // Only changes wording, so a failed read must not shut the door.
+      started:
+        !!w.is_live ||
+        (await repo.hasGoneLive(eventId).catch((err: unknown) => {
+          console.error("[live] could not read go-live history", eventId, err);
+          return true;
+        })),
       notice: w.notice,
       // For ticket holders only: shown while the host is on a break and after.
       slidesUrl: holder ? w.slides_url : null,

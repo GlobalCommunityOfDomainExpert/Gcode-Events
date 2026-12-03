@@ -96,7 +96,7 @@ GRANT SELECT, INSERT, UPDATE         ON wksp_gcode2.gcode_event_share_links     
 GRANT SELECT, INSERT, DELETE         ON wksp_gcode2.gcode_event_checkins        TO gcode_events_app;
 GRANT SELECT, INSERT, UPDATE         ON wksp_gcode2.gcode_event_webinar         TO gcode_events_app;
 GRANT SELECT, INSERT, UPDATE         ON wksp_gcode2.gcode_event_live_attendance TO gcode_events_app;
-GRANT INSERT                         ON wksp_gcode2.gcode_event_live_events     TO gcode_events_app;
+GRANT SELECT, INSERT                 ON wksp_gcode2.gcode_event_live_events     TO gcode_events_app;
 GRANT SELECT, INSERT                 ON wksp_gcode2.gcode_event_live_blocks     TO gcode_events_app;
 GRANT SELECT ON wksp_gcode2.gcode_portal_v_events       TO gcode_events_app;
 GRANT SELECT ON wksp_gcode2.gcode_portal_v_participants TO gcode_events_app;
