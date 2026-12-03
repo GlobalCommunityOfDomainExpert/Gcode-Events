@@ -86,10 +86,16 @@ const SPEAKER_OF_P = `SELECT 1 FROM gcode_event_panelists sp
   WHERE sp.event_id = p.event_id AND sp.user_id = p.user_id
     AND sp.panelist_role = 'SPEAKER' AND sp.status = 'ACCEPTED'`;
 
-// A complimentary ticket: an attendee pass created when, or after, its holder
-// accepted a speaker invite. One bought before that was paid for.
-export const COMPLIMENTARY_P = `NVL(p.category, 'ATTENDEE') = 'ATTENDEE'
-  AND EXISTS (${SPEAKER_OF_P} AND p.applied_on >= sp.responded_on)`;
+// created_by on a ticket handed to a speaker. It keeps the ticket
+// complimentary after the speaker is removed from the event.
+export const SPEAKER_TICKET = "SPEAKER_INVITE";
+
+// A complimentary ticket: one marked as above, or an attendee pass created
+// when, or after, its holder accepted a speaker invite. One bought before that
+// was paid for.
+export const COMPLIMENTARY_P = `(p.created_by = '${SPEAKER_TICKET}'
+  OR (NVL(p.category, 'ATTENDEE') = 'ATTENDEE'
+    AND EXISTS (${SPEAKER_OF_P} AND p.applied_on >= sp.responded_on)))`;
 
 const PARTICIPANT_COLUMNS = `CASE WHEN EXISTS (${SPEAKER_OF_P}) THEN 1 ELSE 0 END AS is_speaker,
   CASE WHEN ${COMPLIMENTARY_P} THEN 1 ELSE 0 END AS complimentary, p.id, p.event_id, TO_CHAR(p.user_id) AS user_id,
@@ -252,6 +258,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       quantity: number;
       category: string;
       status: string;
+      createdBy?: string;
     }): Promise<number> {
       const db = await source();
       const out = await db.call<{ id: number }>(
@@ -260,14 +267,35 @@ export function createParticipantsRepository(source: DbSource = standalone) {
            category, created_by, created_on, updated_by, updated_on)
          VALUES (
            :eventId, TO_NUMBER(:userId), :userName, :quantity, SYSTIMESTAMP,
-           :status, 'Y', :category, USER, SYSTIMESTAMP, USER, SYSTIMESTAMP)
+           :status, 'Y', :category, NVL(:createdBy, USER), SYSTIMESTAMP, USER,
+           SYSTIMESTAMP)
          RETURNING id INTO :id`,
-        { ...p, id: { out: "number" } },
+        { ...p, createdBy: p.createdBy ?? null, id: { out: "number" } },
       );
       return out.id;
     },
 
     // Soft delete: status CANCELLED, active N (history is kept).
+    // This user's active complimentary tickets with no payment behind them:
+    // neither a Cashfree order nor a UPI claim points at the ticket.
+    async freeSpeakerTickets(
+      eventId: number,
+      userId: string,
+    ): Promise<number[]> {
+      const db = await source();
+      const { rows } = await db.query<{ id: number }>(
+        `SELECT p.id FROM gcode_event_participants p
+          WHERE p.event_id = :eventId AND p.user_id = TO_NUMBER(:userId)
+            AND p.active = 'Y' AND ${COMPLIMENTARY_P}
+            AND NOT EXISTS (SELECT 1 FROM gcode_payment_orders_cf o
+                             WHERE o.participant_id = p.id)
+            AND NOT EXISTS (SELECT 1 FROM gcode_upi_payment_claims u
+                             WHERE u.participant_id = p.id)`,
+        { eventId, userId },
+      );
+      return rows.map((r) => Number(r.id));
+    },
+
     async cancel(id: number): Promise<void> {
       const db = await source();
       await db.execute(

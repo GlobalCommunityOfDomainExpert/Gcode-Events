@@ -5,7 +5,10 @@ import { isAdmin, type SessionUser } from "@/server/auth/session";
 import { panelistInviteEmail } from "@/server/email/panelist-invite";
 import { AppError } from "@/server/http/errors";
 import { getAuthRepository } from "@/server/modules/auth/auth.repository";
-import { participantsRepository } from "@/server/modules/participants/participants.repository";
+import {
+  participantsRepository,
+  SPEAKER_TICKET,
+} from "@/server/modules/participants/participants.repository";
 import {
   panelistsRepository as repo,
   type PanelistInviteRow,
@@ -99,10 +102,31 @@ async function giveSpeakerTicket(eventId: number, userId: string) {
       quantity: 1,
       category: "ATTENDEE",
       status: "CONFIRMED",
+      createdBy: SPEAKER_TICKET,
     });
   } catch (err) {
     console.error("[panelists] speaker ticket failed", eventId, err);
   }
+}
+
+// Cancels the free ticket of someone who is about to stop being a speaker.
+// Call before the invite changes: an unmarked ticket is only recognised while
+// the accepted speaker row exists. Paid tickets are left alone.
+async function revokeSpeakerTicket(eventId: number, inviteId: number) {
+  const panel = await repo.listByEvent(eventId);
+  const speaking = panel.filter(
+    (p) => p.status === "ACCEPTED" && roleOf(p.panelist_role) === "SPEAKER",
+  );
+  const leaving = speaking.find((p) => p.id === inviteId);
+  if (!leaving?.user_id) return;
+  // Still a speaker through another invite.
+  if (speaking.some((p) => p !== leaving && p.user_id === leaving.user_id))
+    return;
+  const tickets = await participantsRepository.freeSpeakerTickets(
+    eventId,
+    leaving.user_id,
+  );
+  for (const id of tickets) await participantsRepository.cancel(id);
 }
 
 export async function isAcceptedPanelist(
@@ -204,6 +228,8 @@ export const panelistsService = {
     if (status !== "ACCEPTED" && status !== "DECLINED")
       throw AppError.badRequest("Status must be ACCEPTED or DECLINED.");
     const invite = await loadOwnInvite(id, user);
+    if (status === "DECLINED")
+      await revokeSpeakerTicket(invite.event_id, id);
     if (!(await repo.respond(id, user.userId, status)))
       throw AppError.badRequest("Panelist invite not found.");
     if (status === "ACCEPTED" && roleOf(invite.panelist_role) === "SPEAKER")
@@ -211,7 +237,9 @@ export const panelistsService = {
   },
 
   async remove(id: number) {
-    if (!(await repo.getInvite(id))) throw AppError.notFound("Invite");
+    const invite = await repo.getInvite(id);
+    if (!invite) throw AppError.notFound("Invite");
+    await revokeSpeakerTicket(invite.event_id, id);
     await repo.remove(id);
   },
 };

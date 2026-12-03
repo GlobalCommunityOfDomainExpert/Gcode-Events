@@ -243,7 +243,8 @@ export function PanelistsTab({ eventId }: PanelistsTabProps) {
       >
         <p>
           {toRemove?.invitedEmail} will lose access to score this event. Scores
-          they already submitted are kept.
+          they already submitted are kept. A speaker&apos;s free ticket is
+          cancelled too.
         </p>
       </ConfirmDialog>
     </div>

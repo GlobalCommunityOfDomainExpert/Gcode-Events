@@ -9,10 +9,13 @@ const tickets = vi.hoisted(() => ({
   findActiveRegistration: vi.fn(),
   accountById: vi.fn(),
   insertParticipant: vi.fn(),
+  freeSpeakerTickets: vi.fn(),
+  cancel: vi.fn(),
 }));
 
 vi.mock("@/server/modules/participants/participants.repository", () => ({
   participantsRepository: tickets,
+  SPEAKER_TICKET: "SPEAKER_INVITE",
 }));
 
 vi.mock("./panelists.repository", () => ({ panelistsRepository: repo }));
@@ -89,6 +92,8 @@ beforeEach(() => {
   tickets.findActiveRegistration.mockReset().mockResolvedValue(null);
   tickets.accountById.mockReset().mockResolvedValue({ full_name: "Jo" });
   tickets.insertParticipant.mockReset().mockResolvedValue(99);
+  tickets.freeSpeakerTickets.mockReset().mockResolvedValue([]);
+  tickets.cancel.mockReset();
 });
 
 describe("event staff", () => {
@@ -188,6 +193,8 @@ describe("speaker ticket", () => {
         eventId: 10,
         userId: "7",
         category: "ATTENDEE",
+        // So it stays complimentary if the speaker is later removed.
+        createdBy: "SPEAKER_INVITE",
       }),
     );
   });
@@ -199,6 +206,40 @@ describe("speaker ticket", () => {
     tickets.findActiveRegistration.mockResolvedValue(5);
     await svc.respond(3, "ACCEPTED", judge);
     expect(tickets.insertParticipant).not.toHaveBeenCalled();
+  });
+});
+
+describe("speaker removal", () => {
+  const speaker = { ...invite, id: 3, panelist_role: "SPEAKER" };
+  const row = (over = {}) =>
+    panelistRow({ id: 3, panelist_role: "SPEAKER", ...over });
+
+  beforeEach(() => {
+    repo.getInvite.mockResolvedValue(speaker);
+    tickets.freeSpeakerTickets.mockResolvedValue([99]);
+  });
+
+  it("cancels their unpaid ticket before the invite goes", async () => {
+    repo.listByEvent.mockResolvedValue([row()]);
+    await svc.remove(3);
+    expect(tickets.cancel).toHaveBeenCalledWith(99);
+    expect(tickets.cancel.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.remove.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does the same when they decline after accepting", async () => {
+    repo.listByEvent.mockResolvedValue([row()]);
+    await svc.respond(3, "DECLINED", judge);
+    expect(tickets.cancel).toHaveBeenCalledWith(99);
+  });
+
+  it("leaves tickets alone for judges and for remaining speakers", async () => {
+    repo.listByEvent.mockResolvedValue([row({ panelist_role: "JUDGE" })]);
+    await svc.remove(3);
+    repo.listByEvent.mockResolvedValue([row(), row({ id: 4 })]);
+    await svc.remove(3);
+    expect(tickets.cancel).not.toHaveBeenCalled();
   });
 });
 
