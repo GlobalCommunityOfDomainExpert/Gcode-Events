@@ -32,6 +32,7 @@ import type {
   RegistrationResult,
   SaveAnswersBody,
 } from "./participants.schemas";
+import { managesEvent } from "@/server/modules/portal/portal.access";
 
 // Carried over from the register page, which skips the email-code step for
 // these events (the ORDS handler waived verification for them too).
@@ -100,8 +101,13 @@ export const participantsService = {
     body: RegisterBody,
     user: SessionUser | null,
   ): Promise<RegistrationResult> {
-    const admin = isAdmin(user);
-    if ((body.skipWindowCheck || body.skipEmailVerification) && !admin) {
+    const bypass = !!(body.skipWindowCheck || body.skipEmailVerification);
+    // A co-organizer counts only when adding someone from the portal (which
+    // asks to bypass), so their own public registration stays their own.
+    const admin =
+      isAdmin(user) ||
+      (bypass && !!user && (await managesEvent(eventId, user)));
+    if (bypass && !admin) {
       throw AppError.forbidden(
         "Only organizers can bypass registration checks",
       );

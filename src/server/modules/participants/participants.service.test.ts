@@ -35,6 +35,8 @@ vi.mock("@/server/modules/questions/questions.service", () => ({
 }));
 const staff = vi.hoisted(() => ({ assertEventStaff: vi.fn() }));
 vi.mock("@/server/modules/panelists/panelists.service", () => staff);
+const access = vi.hoisted(() => ({ managesEvent: vi.fn(async () => false) }));
+vi.mock("@/server/modules/portal/portal.access", () => access);
 vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
   uploadAudioObject: (...a: unknown[]) => storage.uploadAudioObject(...a),
   startAudioMultipartUpload: (...a: unknown[]) =>
@@ -154,6 +156,20 @@ describe("register", () => {
     expect(createInput()).toMatchObject({
       skipWindowCheck: true,
       skipEmailVerification: true,
+    });
+  });
+
+  it("lets a co-organizer of the event add people past the checks", async () => {
+    access.managesEvent.mockResolvedValueOnce(true);
+    await svc.register(
+      10,
+      body({ email: "g@x.com", fullName: "G", skipWindowCheck: true }),
+      member,
+    );
+    expect(access.managesEvent).toHaveBeenCalledWith(10, member);
+    expect(createInput()).toMatchObject({
+      email: "g@x.com",
+      skipWindowCheck: true,
     });
   });
 

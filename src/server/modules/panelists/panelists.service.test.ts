@@ -16,6 +16,12 @@ vi.mock("@/server/modules/participants/participants.repository", () => ({
 }));
 
 vi.mock("./panelists.repository", () => ({ panelistsRepository: repo }));
+const access = vi.hoisted(() => ({
+  managesEvent: vi.fn(
+    async (_eventId: number, user: { role: string }) => user.role === "ADMIN",
+  ),
+}));
+vi.mock("@/server/modules/portal/portal.access", () => access);
 vi.mock("@/server/modules/auth/auth.repository", () => ({
   getAuthRepository: async () => auth,
 }));
@@ -89,6 +95,11 @@ describe("event staff", () => {
   it("admins are staff without a lookup", async () => {
     await expect(assertEventStaff(10, admin)).resolves.toBe("admin");
     expect(repo.listByEvent).not.toHaveBeenCalled();
+  });
+
+  it("co-organizers of the event get organizer access", async () => {
+    access.managesEvent.mockResolvedValueOnce(true);
+    await expect(assertEventStaff(10, stranger)).resolves.toBe("admin");
   });
 
   it("accepted panelists are staff", async () => {
@@ -211,7 +222,10 @@ describe("invite", () => {
   });
 
   it("stores the role and note, and words the email by role", async () => {
-    await svc.invite(10, "new@x.com", admin, { role: "SPEAKER", note: "Day 2" });
+    await svc.invite(10, "new@x.com", admin, {
+      role: "SPEAKER",
+      note: "Day 2",
+    });
     expect(repo.insert).toHaveBeenCalledWith(
       expect.objectContaining({ role: "SPEAKER", note: "Day 2" }),
     );
@@ -257,9 +271,7 @@ describe("invite", () => {
   });
 
   it("maps a racing duplicate insert to a conflict", async () => {
-    repo.insert.mockRejectedValue(
-      new DatabaseError("dup", "UNIQUE_VIOLATION"),
-    );
+    repo.insert.mockRejectedValue(new DatabaseError("dup", "UNIQUE_VIOLATION"));
     await expect(svc.invite(10, "new@x.com", admin)).rejects.toMatchObject({
       code: "CONFLICT",
     });

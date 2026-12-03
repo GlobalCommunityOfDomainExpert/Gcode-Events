@@ -23,21 +23,25 @@ import {
   Users,
 } from "lucide-react";
 import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
 import { ProfileMenu, ProfileMenuUser } from "@/components/molecules";
 import { isAdmin, Session } from "@/lib/auth/session";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
 
-// "My Events": admins get a menu (Attending/Organizing); everyone else signed
-// in gets a plain link to the events they're attending.
-function buildEventsNavLinks(session: Session | null): NavLink[] {
+// "My Events": admins and event organizers get a menu (Attending/Organizing);
+// everyone else signed in gets a plain link to the events they're attending.
+function buildEventsNavLinks(
+  session: Session | null,
+  canOrganize: boolean,
+): NavLink[] {
   const base: NavLink[] = [
     { label: "Home", href: "https://gcode.in" },
     { label: "Events", href: "/" },
   ];
   if (!session) return base;
-  if (!isAdmin(session))
+  if (!canOrganize)
     return [...base, { label: "My Events", href: "/my-events" }];
   return [
     ...base,
@@ -65,6 +69,7 @@ function organizerRoute(pathname: string): { show: boolean; eventId?: string } {
 function buildOrganizerLinks(
   eventId: string | undefined,
   nav: OrganizerNavEvent | null,
+  canHost: boolean,
 ): SidebarLink[] {
   const top: SidebarLink[] = [
     {
@@ -73,11 +78,15 @@ function buildOrganizerLinks(
       icon: LayoutGrid,
       groupLabel: "Organizing",
     },
-    {
-      label: "Host an event",
-      href: `${ORGANIZER_ROOT}/new`,
-      icon: CalendarPlus,
-    },
+    ...(canHost
+      ? [
+          {
+            label: "Host an event",
+            href: `${ORGANIZER_ROOT}/new`,
+            icon: CalendarPlus,
+          },
+        ]
+      : []),
   ];
   const account: SidebarLink[] = [
     {
@@ -97,6 +106,7 @@ function buildOrganizerLinks(
   // tools only when something is paid.
   const tools = nav.tools ?? {
     judging: nav.showRounds,
+    rounds: nav.showRounds,
     money: true,
     checkIn: false,
     liveRoom: false,
@@ -121,7 +131,7 @@ function buildOrganizerLinks(
       href: `${base}/panelists`,
       icon: UserCheck,
     },
-    ...(tools.judging
+    ...(tools.rounds
       ? ([
           {
             label: "Rounds & judging",
@@ -138,7 +148,7 @@ function buildOrganizerLinks(
             label: "Live room",
             href: `${base}/webinar`,
             icon: MonitorPlay,
-            ...(tools.judging ? {} : { groupLabel: "Run the event" }),
+            ...(tools.rounds ? {} : { groupLabel: "Run the event" }),
           },
         ] as SidebarLink[])
       : []),
@@ -187,7 +197,8 @@ export interface EventsShellProps {
 export function EventsShell({ session, children }: EventsShellProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const links = buildEventsNavLinks(session);
+  const access = useManagedEvents(session);
+  const links = buildEventsNavLinks(session, access.canOrganize);
   const [sidebarOpen, toggleSidebar] = useSidebarOpen();
   const organizerNav = useOrganizerNav();
   const transparent = pathname === "/";
@@ -224,9 +235,9 @@ export function EventsShell({ session, children }: EventsShellProps) {
   }
 
   const route = organizerRoute(pathname);
-  const showSidebar = route.show && isAdmin(session);
+  const showSidebar = route.show && access.canOrganize;
   const sidebarLinks = showSidebar
-    ? buildOrganizerLinks(route.eventId, organizerNav)
+    ? buildOrganizerLinks(route.eventId, organizerNav, access.isAdmin)
     : [];
 
   return (

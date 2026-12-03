@@ -5,12 +5,16 @@ import {
   updateCouponSchema,
 } from "@/server/modules/coupons/coupons.schemas";
 import { couponsService } from "@/server/modules/coupons/coupons.service";
+import { assertManages } from "@/server/modules/portal/portal.access";
+import { couponsRepository } from "@/server/modules/coupons/coupons.repository";
 
 // PATCH /api/v1/coupons/:id { active: false } → 204 (admin; deactivates,
 // redemptions already made are kept)
 export const PATCH = route(
-  { auth: "admin", params: couponIdParamsSchema, body: updateCouponSchema },
-  async ({ params }) => {
+  { params: couponIdParamsSchema, body: updateCouponSchema },
+  async ({ params, user }) => {
+    await assertManages(user, () => couponsRepository.getEventId(params.id));
+
     await couponsService.deactivate(params.id);
     return noContent();
   },

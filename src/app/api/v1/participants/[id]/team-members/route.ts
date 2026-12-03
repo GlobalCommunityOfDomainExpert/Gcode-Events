@@ -1,10 +1,18 @@
 import { route } from "@/server/http/handler";
 import { participantIdParamsSchema } from "@/server/modules/participants/participants.schemas";
 import { participantsService } from "@/server/modules/participants/participants.service";
+import { assertManages } from "@/server/modules/portal/portal.access";
+import { participantsRepository } from "@/server/modules/participants/participants.repository";
 
 // GET /api/v1/participants/:id/team-members → { data: TeamMember[] } (admin — the
 // organizer's attendee drawer)
 export const GET = route(
-  { auth: "admin", params: participantIdParamsSchema },
-  async ({ params }) => participantsService.teamMembers(params.id),
+  { params: participantIdParamsSchema },
+  async ({ params, user }) => {
+    await assertManages(
+      user,
+      async () => (await participantsRepository.getById(params.id))?.event_id,
+    );
+    return participantsService.teamMembers(params.id);
+  },
 );

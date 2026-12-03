@@ -99,7 +99,7 @@ export function JumpTo({
         keywords: "judges mentors speakers",
         run: go("/panelists"),
       },
-      ...(tools.judging
+      ...(tools.rounds
         ? [
             {
               id: "rounds",
@@ -202,9 +202,7 @@ export function JumpTo({
         icon: Copy,
         keywords: "share url",
         run: () => {
-          void navigator.clipboard?.writeText(
-            appUrl(`/${event.id}`),
-          );
+          void navigator.clipboard?.writeText(appUrl(`/${event.id}`));
           onNotify("Event link copied");
         },
       },
@@ -224,6 +222,7 @@ export function JumpTo({
     onNotify,
     router,
     tools.judging,
+    tools.rounds,
     tools.liveRoom,
     tools.money,
   ]);

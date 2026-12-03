@@ -4,11 +4,15 @@ import { created } from "@/server/http/responses";
 import { eventIdParamsSchema } from "@/server/modules/events/events.schemas";
 import { submitUpiClaimSchema } from "@/server/modules/upi-claims/upi-claims.schemas";
 import { upiClaimsService } from "@/server/modules/upi-claims/upi-claims.service";
+import { assertManages } from "@/server/modules/portal/portal.access";
 
 // GET /api/v1/events/:id/upi-claims → { data: UpiClaim[] } (admin)
 export const GET = route(
-  { auth: "admin", params: eventIdParamsSchema },
-  async ({ params }) => upiClaimsService.list(params.id),
+  { params: eventIdParamsSchema },
+  async ({ params, user }) => {
+    await assertManages(user, params.id);
+    return upiClaimsService.list(params.id);
+  },
 );
 
 // POST /api/v1/events/:id/upi-claims → 201 { data: { id } }

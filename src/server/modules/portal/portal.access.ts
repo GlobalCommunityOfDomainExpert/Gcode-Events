@@ -1,5 +1,9 @@
 import "server-only";
-import { getSessionUser, isAdmin } from "@/server/auth/session";
+import {
+  getSessionUser,
+  isAdmin,
+  type SessionUser,
+} from "@/server/auth/session";
 import { AppError } from "@/server/http/errors";
 import { hashToken } from "./portal.tokens";
 import {
@@ -68,6 +72,35 @@ export async function requireManager(
       "Only the organizer or a co-organizer can do this",
     );
   return ev;
+}
+
+/**
+ * May this signed-in user run this event: an admin (every event), or its
+ * organizer or an active co-organizer (that event only). False, not a 404,
+ * for an event that doesn't exist.
+ */
+export async function managesEvent(
+  eventId: number,
+  user: SessionUser,
+): Promise<boolean> {
+  if (isAdmin(user)) return true;
+  const ev = await repo.event(eventId);
+  return !!ev && isManager(ev, user.userId);
+}
+
+/**
+ * Route guard for organizer actions. For a record addressed by its own id,
+ * pass a lookup of its event; admins skip it.
+ */
+export async function assertManages(
+  user: SessionUser,
+  event: number | (() => Promise<number | null | undefined>),
+): Promise<void> {
+  if (isAdmin(user)) return;
+  const eventId = typeof event === "number" ? event : await event();
+  if (!eventId) throw AppError.notFound("Record");
+  if (!(await managesEvent(eventId, user)))
+    throw AppError.forbidden("Only this event's organizers can do that");
 }
 
 /** What a share link or invite token resolves to. No side effects. */

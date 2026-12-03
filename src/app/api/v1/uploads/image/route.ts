@@ -3,6 +3,8 @@ import { route } from "@/server/http/handler";
 import { AppError } from "@/server/http/errors";
 import { uploadImageObject } from "@/infrastructure/storage/oci-object-storage";
 import { sniffImage } from "@/lib/uploads/image-type";
+import { isAdmin } from "@/server/auth/session";
+import { portalRepository } from "@/server/modules/portal/portal.repository";
 
 // Vercel caps a function request body at ~4.5 MB; the browser downscales
 // first (lib/api/uploads.ts), so real uploads are far below this.
@@ -16,8 +18,14 @@ const querySchema = z.object({ kind: z.enum(["gallery", "logo"]) });
 // body. Organizer gallery photos and partner logos go to OCI Object Storage.
 // → { data: { url } }
 export const POST = route(
-  { auth: "admin", query: querySchema },
-  async ({ query, req }) => {
+  { query: querySchema },
+  async ({ query, req, user }) => {
+    // No event yet to check against, so: admins and event organizers.
+    if (
+      !isAdmin(user) &&
+      (await portalRepository.managedEventIds(user.userId)).length === 0
+    )
+      throw AppError.forbidden();
     if (Number(req.headers.get("content-length") ?? 0) > MAX_BYTES)
       throw AppError.badRequest("Image is too large");
     const body = Buffer.from(await req.arrayBuffer());

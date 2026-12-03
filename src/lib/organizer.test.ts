@@ -62,6 +62,19 @@ describe("eventTools", () => {
     ).toBe(true);
   });
 
+  it("opens the Rounds page to any event with a Participant pass", () => {
+    const workshop = { type: "Workshop" } as const;
+    expect(eventTools(makeEvent(workshop)).rounds).toBe(false);
+    const open = eventTools(
+      makeEvent({
+        ...workshop,
+        participantRegistration: pass({ label: "Participant" }),
+      }),
+    );
+    expect(open.rounds).toBe(true);
+    expect(open.judging).toBe(false);
+  });
+
   it("shows money tools only when an enabled pass has a price", () => {
     expect(eventTools(makeEvent()).money).toBe(false);
     expect(

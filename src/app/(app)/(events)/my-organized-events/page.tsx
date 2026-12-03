@@ -33,6 +33,7 @@ import { useSession } from "@/hooks/use-session";
 import { deleteEvent } from "@/lib/api/events";
 import { isAdmin } from "@/lib/auth/session";
 import { deleteRule } from "@/lib/event-delete";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useServerNow } from "@/hooks/use-server-now";
 import {
   attentionFor,
@@ -89,9 +90,12 @@ function OrganizedEventsList() {
   const { events: fetched, status } = useEvents();
   // Deleted rows leave the list at once; the list is not refetched.
   const [removed, setRemoved] = useState<ReadonlySet<Event["id"]>>(new Set());
+  // Admins see every event; co-organizers and organizers only their own.
+  const access = useManagedEvents(useSession());
+  const { manages } = access;
   const events = useMemo(
-    () => fetched.filter((e) => !removed.has(e.id)),
-    [fetched, removed],
+    () => fetched.filter((e) => !removed.has(e.id) && manages(e.id)),
+    [fetched, removed, manages],
   );
   const now = useServerNow();
   const [query, setQuery] = useState("");
@@ -169,7 +173,8 @@ function OrganizedEventsList() {
         : `/my-organized-events?status=${f}`,
     );
 
-  if (status === "loading") return <MyOrganizedEventsSkeleton />;
+  if (status === "loading" || access.loading)
+    return <MyOrganizedEventsSkeleton />;
 
   return (
     <div className="pt-8">
@@ -178,13 +183,15 @@ function OrganizedEventsList() {
         title="Your events"
         subtitle="Everything you're hosting — what's next, what needs you, and how each event is doing."
         actions={
-          <ButtonLink href="/my-organized-events/new" variant="accent">
-            + Host Event
-          </ButtonLink>
+          access.isAdmin && (
+            <ButtonLink href="/my-organized-events/new" variant="accent">
+              + Host Event
+            </ButtonLink>
+          )
         }
       />
 
-      {status === "error" ? (
+      {status === "error" || access.failed ? (
         <EmptyState
           icon={SearchX}
           title="Couldn't load your events"
@@ -204,9 +211,11 @@ function OrganizedEventsList() {
           title="You haven't hosted an event yet"
           description="Set up your first event — save it as a draft from any step and come back later."
           action={
-            <ButtonLink href="/my-organized-events/new" variant="primary">
-              + Host Event
-            </ButtonLink>
+            access.isAdmin && (
+              <ButtonLink href="/my-organized-events/new" variant="primary">
+                + Host Event
+              </ButtonLink>
+            )
           }
         />
       ) : (
@@ -664,9 +673,7 @@ function RowMenu({
             type="button"
             className={item}
             onClick={() => {
-              void navigator.clipboard?.writeText(
-                appUrl(`/${event.id}`),
-              );
+              void navigator.clipboard?.writeText(appUrl(`/${event.id}`));
               setCopied(true);
               setTimeout(() => {
                 setCopied(false);

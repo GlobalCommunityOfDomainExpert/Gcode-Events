@@ -8,6 +8,8 @@ import { hasLiveRoom } from "@/lib/live-room";
 export interface EventTools {
   /** Rounds, scoring, shortlists — events where people compete or perform. */
   judging: boolean;
+  /** The Rounds page: judging events, plus any with a Participant pass. */
+  rounds: boolean;
   /** Coupons + UPI claims — anything with a paid pass. */
   money: boolean;
   /** Door check-in — anything with a physical venue. */
@@ -19,10 +21,14 @@ export interface EventTools {
 const COMPETITIVE = ["Hackathon", "Cultural Event"];
 
 export function eventTools(event: Event): EventTools {
+  // A participant pass alone isn't judging (e.g. a webinar's paid clinic);
+  // competitive formats are, and so is anything that already has rounds.
+  const judging = COMPETITIVE.includes(event.type) || event.rounds.length > 0;
   return {
-    // A participant pass alone isn't judging (e.g. a webinar's paid clinic);
-    // competitive formats are, and so is anything that already has rounds.
-    judging: COMPETITIVE.includes(event.type) || event.rounds.length > 0,
+    judging,
+    // But the page is the only place to add rounds, so any event that takes
+    // participants can reach it.
+    rounds: judging || event.participantRegistration.enabled,
     money:
       (event.attendeeRegistration.enabled &&
         event.attendeeRegistration.price > 0) ||

@@ -6,12 +6,13 @@ import { CalendarCheck } from "lucide-react";
 import { AppShell } from "./app-shell";
 import { Navbar } from "./navbar";
 import { Sidebar, SidebarLink } from "./sidebar";
-import { isAdmin, Session } from "@/lib/auth/session";
+import { Session } from "@/lib/auth/session";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
 
-function buildSidebarLinks(session: Session): SidebarLink[] {
-  if (isAdmin(session)) {
+function buildSidebarLinks(canOrganize: boolean): SidebarLink[] {
+  if (canOrganize) {
     return [
       {
         label: "My Events",
@@ -33,7 +34,8 @@ export interface AuthedShellProps {
 
 export function AuthedShell({ session, children }: AuthedShellProps) {
   const router = useRouter();
-  const sidebarLinks = buildSidebarLinks(session);
+  const { canOrganize } = useManagedEvents(session);
+  const sidebarLinks = buildSidebarLinks(canOrganize);
 
   const sidebarUser = {
     name: session.fullName,

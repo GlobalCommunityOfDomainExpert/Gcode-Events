@@ -27,6 +27,7 @@ vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
 }));
 
 const { teamService } = await import("./team.service");
+const { assertManages } = await import("./portal.access");
 const { webinarService } = await import("./webinar.service");
 const { hashToken } = await import("./portal.tokens");
 
@@ -300,4 +301,36 @@ it("a co-organizer invite is accepted only by the invited address", async () => 
   account.findUserById.mockResolvedValue({ email: "Co@X.com" });
   await teamService.open(token, "7");
   expect(repo.activateTeamMember).toHaveBeenCalledWith(4, "7");
+});
+
+describe("assertManages", () => {
+  const person = (userId: string, role = "PARTICIPANT") => ({
+    userId,
+    role,
+    fullName: "P",
+    email: "p@x.com",
+  });
+
+  it("lets the organizer and active co-organizers run their event", async () => {
+    await expect(assertManages(person("1"), 10)).resolves.toBeUndefined();
+    repo.isActiveCoOrganizer.mockResolvedValue(true);
+    await expect(assertManages(person("7"), 10)).resolves.toBeUndefined();
+    expect(repo.isActiveCoOrganizer).toHaveBeenCalledWith(10, "7");
+  });
+
+  it("refuses everyone else, and records with no event", async () => {
+    await expect(assertManages(person("7"), 10)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      assertManages(person("7"), async () => null),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("lets admins through without looking anything up", async () => {
+    const lookup = vi.fn();
+    await assertManages(person("9", "ADMIN"), lookup);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(repo.event).not.toHaveBeenCalled();
+  });
 });

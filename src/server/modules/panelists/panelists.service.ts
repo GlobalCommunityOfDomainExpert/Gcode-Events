@@ -17,6 +17,7 @@ import type {
   PanelistRole,
   PanelistStatus,
 } from "./panelists.schemas";
+import { managesEvent } from "@/server/modules/portal/portal.access";
 
 function toPanelist(row: PanelistRow): Panelist {
   return {
@@ -85,7 +86,9 @@ async function loadOwnInvite(
 // the speaker role alone already opens the live room.
 async function giveSpeakerTicket(eventId: number, userId: string) {
   try {
-    if (await participantsRepository.findActiveRegistration(eventId, { userId }))
+    if (
+      await participantsRepository.findActiveRegistration(eventId, { userId })
+    )
       return;
     const account = await participantsRepository.accountById(userId);
     if (!account) return;
@@ -111,13 +114,13 @@ export async function isAcceptedPanelist(
   );
 }
 
-// Who may see an event's judging data: its organizers (admins) and its
-// accepted panelists.
+// Who may see an event's judging data: its organizers (see managesEvent) and
+// its accepted panelists. "admin" means organizer-level access.
 export async function assertEventStaff(
   eventId: number,
   user: SessionUser,
 ): Promise<"admin" | "panelist"> {
-  if (isAdmin(user)) return "admin";
+  if (await managesEvent(eventId, user)) return "admin";
   if (await isAcceptedPanelist(eventId, user)) return "panelist";
   throw AppError.forbidden(
     "Only this event's organizers and judges can do that",
@@ -149,7 +152,10 @@ export const panelistsService = {
         (p) => p.invited_email === invitedEmail,
       )
     ) {
-      throw new AppError("CONFLICT", `${invitedEmail} has already been invited.`);
+      throw new AppError(
+        "CONFLICT",
+        `${invitedEmail} has already been invited.`,
+      );
     }
 
     const role = extra?.role ?? "JUDGE";
@@ -165,7 +171,10 @@ export const panelistsService = {
       });
     } catch (err) {
       if (DatabaseError.is(err) && err.code === "UNIQUE_VIOLATION") {
-        throw new AppError("CONFLICT", `${invitedEmail} has already been invited.`);
+        throw new AppError(
+          "CONFLICT",
+          `${invitedEmail} has already been invited.`,
+        );
       }
       throw err;
     }
@@ -173,7 +182,12 @@ export const panelistsService = {
     try {
       const mailer = await getMailer();
       await mailer.send(
-        panelistInviteEmail({ to: invitedEmail, panelistId: id, eventTitle, role }),
+        panelistInviteEmail({
+          to: invitedEmail,
+          panelistId: id,
+          eventTitle,
+          role,
+        }),
       );
     } catch (err) {
       console.error("[panelists] invite email failed", id, err);

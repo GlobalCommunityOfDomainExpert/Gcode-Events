@@ -225,6 +225,20 @@ export function createPortalRepository(source: DbSource = standalone) {
       ));
     },
 
+    /** Events this user organizes or co-organizes. */
+    async managedEventIds(userId: string): Promise<number[]> {
+      const db = await source();
+      const { rows } = await db.query<{ id: number }>(
+        `SELECT id FROM events WHERE organizer_id = TO_NUMBER(:userId)
+         UNION
+         SELECT event_id FROM gcode_event_team
+          WHERE user_id = :userId
+            AND role = 'CO_ORGANIZER' AND status = 'ACTIVE'`,
+        { userId },
+      );
+      return rows.map((r) => Number(r.id));
+    },
+
     /** False when that email is already on the event's team. */
     async addTeamMember(m: {
       eventId: number;

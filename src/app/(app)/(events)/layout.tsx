@@ -3,7 +3,7 @@
 import { ReactNode, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { EventsShell } from "@/components/layout";
-import { isAdmin } from "@/lib/auth/session";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSession } from "@/hooks/use-session";
 import {
   getCategories,
@@ -17,15 +17,21 @@ export default function EventsAppLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const session = useSession();
 
+  const access = useManagedEvents(session);
+  // Organizer area: admins everywhere; others only on events they organize or
+  // co-organize, and never on "new".
+  const [, area, eventId] = pathname.split("/");
+  const blocked =
+    !!session &&
+    area === "my-organized-events" &&
+    !access.isAdmin &&
+    !access.loading &&
+    !access.failed &&
+    (eventId ? !access.manages(eventId) : !access.canOrganize);
+
   useEffect(() => {
-    if (
-      session &&
-      !isAdmin(session) &&
-      pathname.startsWith("/my-organized-events")
-    ) {
-      router.replace("/my-events");
-    }
-  }, [session, pathname, router]);
+    if (blocked) router.replace("/my-events");
+  }, [blocked, router]);
 
   useEffect(() => {
     // Warm the lookup-table caches immediately so components that need

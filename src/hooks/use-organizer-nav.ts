@@ -19,6 +19,7 @@ export interface OrganizerNavEvent {
   /** Which type-specific sections this event needs (see lib/organizer). */
   tools?: {
     judging: boolean;
+    rounds: boolean;
     money: boolean;
     checkIn: boolean;
     liveRoom: boolean;
@@ -27,7 +28,7 @@ export interface OrganizerNavEvent {
 }
 
 const toolsKey = (t: OrganizerNavEvent["tools"]) =>
-  t ? `${+t.judging}${+t.money}${+t.checkIn}${+t.liveRoom}` : "";
+  t ? `${+t.judging}${+t.rounds}${+t.money}${+t.checkIn}${+t.liveRoom}` : "";
 
 let current: OrganizerNavEvent | null = null;
 const listeners = new Set<() => void>();
