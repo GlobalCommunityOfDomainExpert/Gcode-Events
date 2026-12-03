@@ -18,7 +18,32 @@ const socialLinks = [
 interface FooterLink {
   label: string;
   href: string;
+  /** A page of gcode.in (or Advisory) rather than of this app: a plain link, since <Link> would put /events in front. */
+  site?: boolean;
 }
+
+const LINK_CLASS = "text-small text-text-secondary hover:text-text-primary";
+
+// The GCODE site's own pages, served on the same domain (gcode.in, uat.gcode.in), so root paths reach them.
+const EXPLORE: FooterLink[] = [
+  { label: "All events", href: "/" },
+  { label: "GCODE home", href: "/", site: true },
+  { label: "GCODE Advisory", href: "/advisory", site: true },
+  {
+    label: "Solution Architecture",
+    href: "/solution-architecture",
+    site: true,
+  },
+  { label: "About Events", href: "/about-events", site: true },
+];
+const AUDIENCES: FooterLink[] = [
+  { label: "Startups & MSMEs", href: "/for-startups", site: true },
+  { label: "Institutions", href: "/for-institutions", site: true },
+  { label: "Domain Experts", href: "/for-experts", site: true },
+  { label: "Interns & Freshers", href: "/for-interns", site: true },
+  { label: "Partners", href: "/for-partners", site: true },
+  { label: "Investors", href: "/for-investors", site: true },
+];
 
 function FooterLinkGroup({
   title,
@@ -35,12 +60,15 @@ function FooterLinkGroup({
       <ul className="space-y-1">
         {links.map((link) => (
           <li key={link.label}>
-            <Link
-              href={link.href}
-              className="text-small text-text-secondary hover:text-text-primary"
-            >
-              {link.label}
-            </Link>
+            {link.site ? (
+              <a href={link.href} className={LINK_CLASS}>
+                {link.label}
+              </a>
+            ) : (
+              <Link href={link.href} className={LINK_CLASS}>
+                {link.label}
+              </Link>
+            )}
           </li>
         ))}
       </ul>
@@ -80,10 +108,8 @@ export function Footer() {
           </div>
 
           <div className="flex flex-wrap gap-8 sm:gap-16">
-            <FooterLinkGroup
-              title="Explore"
-              links={[{ label: "Events", href: "/" }]}
-            />
+            <FooterLinkGroup title="Explore GCODE" links={EXPLORE} />
+            <FooterLinkGroup title="GCODE for" links={AUDIENCES} />
             <FooterLinkGroup
               title="Company"
               links={[
