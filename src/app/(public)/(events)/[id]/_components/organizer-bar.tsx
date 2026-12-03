@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { ArrowRight, LayoutDashboard, Pencil, ShieldCheck } from "lucide-react";
 import { Icon } from "@/components/atoms";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSession } from "@/hooks/use-session";
-import { isAdmin } from "@/lib/auth/session";
 import type { Event } from "@/lib/event";
 
 const STATUS_DOT: Record<string, string> = {
@@ -21,18 +21,13 @@ const STATUS_DOT: Record<string, string> = {
 const titleCase = (code: string) =>
   code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, " ");
 
-// Shortcut to the organizer dashboard for admins. Saves going Organizing ▸ My organized events ▸ search ▸ open.
+// Shortcut to the organizer dashboard for admins, and for this event's
+// organizer and co-organizers. Saves going Organizing ▸ search ▸ open.
 // Glass styling matches the compact /events filter bar.
 // Sits in normal page flow (not sticky) so it never overlaps content.
 export function OrganizerBar({ event }: { event: Event }) {
-  const session = useSession();
-  // Admin-only for now: the /my-organized-events routes are guarded as
-  // ADMIN-only (EventsAppLayout), so an ORGANIZER-role owner would click
-  // through and be redirected. To show it to the event's owner too, widen
-  // that route guard first, then allow: roleName === "ORGANIZER" &&
-  // session.userId === event.organizerId (the role check matters: an
-  // attendee can share the same user id).
-  if (!isAdmin(session)) return null;
+  const access = useManagedEvents(useSession());
+  if (!access.manages(event.id)) return null;
 
   const dashboardHref = `/my-organized-events/${event.id}`;
   const registered = event.capacity
@@ -47,7 +42,7 @@ export function OrganizerBar({ event }: { event: Event }) {
 
       <div className="min-w-0 flex-1">
         <p className="text-small text-text-primary truncate font-semibold">
-          Admin view
+          {access.isAdmin ? "Admin view" : "Organizer view"}
         </p>
         <p className="text-text-secondary flex items-center gap-1.5 truncate text-xs">
           {event.status && (
