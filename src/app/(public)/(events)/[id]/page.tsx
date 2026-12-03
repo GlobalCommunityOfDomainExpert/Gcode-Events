@@ -3,7 +3,7 @@
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Compass, Info } from "lucide-react";
 import { Button, Icon } from "@/components/atoms";
-import { NotFoundState } from "@/components/molecules";
+import { LoadErrorState } from "@/components/molecules";
 import { useEvent } from "@/hooks/use-event";
 import { useServerNow } from "@/hooks/use-server-now";
 import { ShareEventCard } from "./_components/share-event-card";
@@ -58,10 +58,11 @@ export default function EventDetailPage() {
   if (!event) {
     return (
       <div className="pt-28">
-        <NotFoundState
+        <LoadErrorState
+          missing={status === "missing"}
           icon={Compass}
           title="Event not found"
-          description="This event may not exist, or it couldn't be loaded."
+          description="This event doesn't exist."
           actionHref="/"
           actionLabel="Browse Events"
         />

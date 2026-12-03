@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { ButtonLink, Icon } from "@/components/atoms";
-import { Breadcrumb, NotFoundState } from "@/components/molecules";
+import { Breadcrumb, LoadErrorState } from "@/components/molecules";
 import { useEvent } from "@/hooks/use-event";
 import { googleCalendarUrl } from "@/lib/event";
 import { getParticipant } from "@/lib/api/participants";
@@ -28,6 +28,7 @@ import { renderTicketPng } from "@/lib/ticket-image";
 import { RegisteredSkeleton } from "./_components/registered-skeleton";
 import { Ticket } from "./_components/ticket";
 import { withBasePath } from "@/lib/base-path";
+import { isMissing } from "@/lib/api/is-missing";
 
 export default function EventRegisteredPage() {
   const params = useParams<{ id: string }>();
@@ -42,7 +43,7 @@ export default function EventRegisteredPage() {
     ParticipantSummary | undefined
   >();
   const [participantStatus, setParticipantStatus] = useState<
-    "loading" | "error" | "ready"
+    "loading" | "missing" | "error" | "ready"
   >("loading");
   const [qrDataUrl, setQrDataUrl] = useState<string | undefined>();
   const [downloading, setDownloading] = useState(false);
@@ -53,20 +54,21 @@ export default function EventRegisteredPage() {
     let cancelled = false;
     void (async () => {
       if (!participantId) {
-        setParticipantStatus("error");
+        setParticipantStatus("missing");
         return;
       }
       try {
         const row = await getParticipant(participantId);
         if (cancelled) return;
         if (!row) {
-          setParticipantStatus("error");
+          setParticipantStatus("missing");
           return;
         }
         setParticipant(row);
         setParticipantStatus("ready");
-      } catch {
-        if (!cancelled) setParticipantStatus("error");
+      } catch (err) {
+        if (!cancelled)
+          setParticipantStatus(isMissing(err) ? "missing" : "error");
       }
     })();
     return () => {
@@ -136,19 +138,21 @@ export default function EventRegisteredPage() {
 
   if (!event) {
     return (
-      <NotFoundState
+      <LoadErrorState
+        missing={eventStatus === "missing"}
         icon={Compass}
         title="Event not found"
-        description="This event may not exist, or it couldn't be loaded."
+        description="This event doesn't exist."
         actionHref="/"
         actionLabel="Browse Events"
       />
     );
   }
 
-  if (participantStatus === "error" || !participant) {
+  if (participantStatus !== "ready" || !participant) {
     return (
-      <NotFoundState
+      <LoadErrorState
+        missing={participantStatus === "missing"}
         icon={Compass}
         title="Registration not found"
         description="We couldn't find this registration. If you just signed up, check your email for confirmation."

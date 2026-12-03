@@ -89,7 +89,9 @@ function WebinarLive() {
           <p className="text-white/70">
             {status === "loading"
               ? "Opening the room…"
-              : "We couldn’t find this webinar."}
+              : status === "missing"
+                ? "We couldn’t find this webinar."
+                : "We couldn’t load this webinar. Refresh the page to try again."}
           </p>
         </RoomPanel>
       </RoomFrame>

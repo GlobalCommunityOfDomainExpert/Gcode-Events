@@ -22,6 +22,7 @@ export * from "./form-section-heading";
 export * from "./media-upload-fields";
 export * from "./modal";
 export * from "./not-found-state";
+export * from "./load-error-state";
 export * from "./notification-item";
 export * from "./option-picker";
 export * from "./pagination";

@@ -6,9 +6,7 @@ import { Compass, ExternalLink } from "lucide-react";
 import { Badge, ButtonLink } from "@/components/atoms";
 import {
   Banner,
-  ManageEventSkeleton,
-  NotFoundState,
-} from "@/components/molecules";
+  ManageEventSkeleton, LoadErrorState } from "@/components/molecules";
 import { BackLink, PageHeader, Toast } from "@/components/layout";
 import { eventTypeTone, priceTone, UpiClaim } from "@/lib/event";
 import { listUpiClaims } from "@/lib/api/upi-claims";
@@ -140,10 +138,11 @@ export default function OrganizedEventLayout({
   if (!event || !value) {
     return (
       <div className="pt-8">
-        <NotFoundState
+        <LoadErrorState
+          missing={eventStatus === "missing"}
           icon={Compass}
           title="Event not found"
-          description="This event may not exist, or it couldn't be loaded."
+          description="This event doesn't exist."
           actionHref="/my-organized-events"
           actionLabel="Back to Organizing"
         />

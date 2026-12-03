@@ -20,8 +20,10 @@ import {
   attachAdvancedQuestionConfiguration,
 } from "@/lib/api/adapters";
 import { Event } from "@/lib/event";
+import { isMissing } from "@/lib/api/is-missing";
 
-type FetchStatus = "loading" | "error" | "ready";
+// "missing": the server says there is no such event. "error": couldn't tell.
+type FetchStatus = "loading" | "missing" | "error" | "ready";
 
 // Fetches one event by id + the lookup tables, then adapts to the UI Event shape.
 export function useEvent(id: string | undefined) {
@@ -117,9 +119,9 @@ export function useEvent(id: string | undefined) {
           duration,
         });
         setStatus("ready");
-      } catch {
+      } catch (err) {
         // A failed background refresh keeps showing the last good event.
-        if (!silent) setStatus("error");
+        if (!silent) setStatus(isMissing(err) ? "missing" : "error");
       }
     },
     [id],

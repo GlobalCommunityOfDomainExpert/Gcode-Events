@@ -26,8 +26,7 @@ import {
   CheckoutSummary,
   FormField,
   NotFoundState,
-  SelectableCard,
-} from "@/components/molecules";
+  SelectableCard, LoadErrorState } from "@/components/molecules";
 import { useEvent } from "@/hooks/use-event";
 import { registerForEvent } from "@/lib/api/participants";
 import { createPaymentOrder, verifyPaymentOrder } from "@/lib/api/payments";
@@ -220,10 +219,11 @@ export default function EventRegisterPage() {
 
   if (!event) {
     return (
-      <NotFoundState
+      <LoadErrorState
+        missing={status === "missing"}
         icon={Compass}
         title="Event not found"
-        description="This event may not exist, or it couldn't be loaded."
+        description="This event doesn't exist."
         actionHref="/"
         actionLabel="Browse Events"
       />
