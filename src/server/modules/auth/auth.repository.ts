@@ -127,10 +127,17 @@ function authRepository(db: Queryable) {
       return updated > 0;
     },
 
+    // A sign-up waiting for its role. Guest-checkout rows (no password) are
+    // also marked verified and never expire from the table: counting them let
+    // anyone who knew the email finish "sign-up" as that person, and broke the
+    // role step for accounts with a leftover row.
     async findVerifiedPending(email: string): Promise<PendingUserRow | null> {
       return db.queryOne<PendingUserRow>(
         `SELECT email, full_name, phone, password_hash
-           FROM gcode_pending_users WHERE email = :email AND is_verified = 'Y'`,
+           FROM gcode_pending_users
+          WHERE email = :email AND is_verified = 'Y'
+            AND password_hash IS NOT NULL
+            AND expires_at > SYSTIMESTAMP - INTERVAL '30' MINUTE`,
         { email },
       );
     },

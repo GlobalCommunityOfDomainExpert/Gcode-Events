@@ -337,11 +337,16 @@ export async function createOracleClient(
       );
       try {
         const result = await work(tx);
-        await conn.commit();
+        await conn.commit().catch((err: unknown) => {
+          throw toDatabaseError(err);
+        });
         return result;
       } catch (err) {
         await conn.rollback().catch(() => {});
-        throw toDatabaseError(err);
+        // Statement errors are already DatabaseErrors (bindConnection).
+        // Anything else is the caller's own, e.g. an AppError with a message
+        // for the user, and must reach the route unchanged.
+        throw err;
       } finally {
         await conn.close();
       }
