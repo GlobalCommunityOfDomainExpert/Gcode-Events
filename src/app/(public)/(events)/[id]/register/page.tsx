@@ -39,6 +39,8 @@ import {
   loadCashfreeCheckout,
   openCashfreeCheckout,
 } from "@/lib/payments/cashfree";
+import { watchPaymentOrder } from "@/lib/payments/watch-order";
+import { withBasePath } from "@/lib/base-path";
 import { VerifyEmailModal } from "./_components/verify-email-modal";
 import { RegisterSkeleton } from "./_components/register-skeleton";
 
@@ -100,6 +102,9 @@ export default function EventRegisterPage() {
   // impossible to type a second digit.
   const [quantityInput, setQuantityInput] = useState("1");
   const [submitting, setSubmitting] = useState(false);
+  // Stops the background payment check if the customer leaves the page.
+  const paymentWatch = useRef<AbortController | null>(null);
+  useEffect(() => () => paymentWatch.current?.abort(), []);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [agreedToTerms, setAgreedToTerms] = useState(false);
@@ -480,10 +485,38 @@ export default function EventRegisterPage() {
     }
 
     await loadCashfreeCheckout();
-    const result = await openCashfreeCheckout(
-      order.paymentSessionId,
-      order.env,
-    );
+    // Don't rely on checkout reporting back: ask the server alongside it.
+    const watch = new AbortController();
+    paymentWatch.current = watch;
+    const first = await Promise.race([
+      openCashfreeCheckout(order.paymentSessionId, order.env).then(
+        (checkout) => ({ checkout }),
+      ),
+      watchPaymentOrder(() => verifyPaymentOrder(order.orderId), {
+        signal: watch.signal,
+      }).then((decided) => ({ decided })),
+    ]).finally(() => watch.abort());
+
+    if ("decided" in first) {
+      const { decided } = first;
+      // Full page loads, so the checkout window still on screen goes away.
+      if (decided?.status === "PAID" && decided.participantId) {
+        window.location.assign(
+          withBasePath(
+            `/${params.id}/registered?pid=${decided.participantId}`,
+          ),
+        );
+      } else if (decided) {
+        window.location.assign(
+          withBasePath(`/${params.id}/register?cf_order_id=${order.orderId}`),
+        );
+      } else {
+        setSubmitting(false);
+        setError(CASHFREE_UNCONFIRMED_MESSAGE);
+      }
+      return;
+    }
+    const result = first.checkout;
     // Checkout redirected away (some UPI/bank flows) — the ?cf_order_id return
     // handler finishes the job when the customer comes back.
     if (result.redirect) return;
