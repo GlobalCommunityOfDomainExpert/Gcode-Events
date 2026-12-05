@@ -21,6 +21,7 @@ import {
 } from "@/lib/event";
 import { getEventColor } from "@/lib/event-color";
 import { useLiveAccess } from "@/hooks/use-live-access";
+import { useSession } from "@/hooks/use-session";
 import { emailJoinLink } from "@/lib/api/webinar";
 import { hasLiveRoom } from "@/lib/live-room";
 import { serverNow } from "@/lib/server-time";
@@ -264,6 +265,9 @@ function OnlineStub({
 // comes from live-access, so a wrong clock or a forwarded link changes nothing.
 function LiveStub({ event, bookingRef }: { event: Event; bookingRef: string }) {
   const access = useLiveAccess(event.id, true);
+  // A signed-in account holding the ticket walks in from here; only a guest
+  // needs the emailed link.
+  const session = useSession();
   const door = `/${event.id}/live`;
   const opensAt = event.startDateIso
     ? new Date(event.startDateIso).getTime() -
@@ -327,10 +331,20 @@ function LiveStub({ event, bookingRef }: { event: Event; bookingRef: string }) {
               ? `${Math.floor(left / 60)} h ${left % 60} min`
               : `${left} min`}
       </p>
-      <p className="text-text-secondary text-xs">
-        We emailed you a personal link to join. Open it then, no account needed.
-      </p>
-      <ResendLink eventId={event.id} bookingRef={bookingRef} />
+      {session && access?.registered ? (
+        <p className="text-text-secondary text-xs">
+          You&apos;re signed in, so no link is needed. Join from this page once
+          doors open.
+        </p>
+      ) : (
+        <>
+          <p className="text-text-secondary text-xs">
+            We emailed you a personal link to join. Open it then, no account
+            needed.
+          </p>
+          <ResendLink eventId={event.id} bookingRef={bookingRef} />
+        </>
+      )}
       <p className="text-text-primary mt-1 font-mono text-xs font-bold tracking-wider">
         {bookingRef}
       </p>
