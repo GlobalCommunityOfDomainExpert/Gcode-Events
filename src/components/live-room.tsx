@@ -39,6 +39,7 @@ export function LiveRoom({
   notice,
   slidesUrl,
   join,
+  devices,
   refresh,
   recheck,
   onLeave,
@@ -50,6 +51,8 @@ export function LiveRoom({
   notice?: string;
   slidesUrl?: string;
   join: JoinInfo;
+  /** Microphone and camera as chosen on the check screen. */
+  devices: { mic: boolean; cam: boolean };
   /** Asks the server again (a watcher polls until the host goes live). */
   refresh: () => Promise<JoinInfo>;
   /** Called when the server refuses a waiting person: the door looks again
@@ -83,6 +86,7 @@ export function LiveRoom({
         name={name}
         role={role}
         viewer={!!current.viewer}
+        devices={devices}
       />
     );
 
@@ -347,11 +351,13 @@ function PrebuiltRoom({
   name,
   role,
   viewer,
+  devices,
 }: {
   credential: string;
   name: string;
   role: WebinarRole;
   viewer: boolean;
+  devices: { mic: boolean; cam: boolean };
 }) {
   let src: string | null = null;
   try {
@@ -360,8 +366,8 @@ function PrebuiltRoom({
       token: credential,
       meetingId: roomId,
       name,
-      micEnabled: "true",
-      webcamEnabled: "true",
+      micEnabled: String(devices.mic),
+      webcamEnabled: String(devices.cam),
       // Leaving, or being removed when the host ends the stream, lands back
       // on this page: the door then shows the waiting room or the ended page.
       redirectOnLeave: window.location.href,

@@ -20,7 +20,7 @@ import {
   LeftScreen,
   NotRegisteredScreen,
 } from "./_components/screens";
-import { WaitingRoom } from "./_components/waiting-room";
+import { WaitingRoom, type DeviceChoice } from "./_components/waiting-room";
 import { withBasePath } from "@/lib/base-path";
 import { serverNow } from "@/lib/server-time";
 
@@ -54,7 +54,9 @@ function WebinarLive() {
   const { event, status } = useEvent(params.id);
   const [access, setAccess] = useState<LiveAccess | null>();
   const [stage, setStage] = useState<
-    { kind: "door" } | { kind: "room"; join: JoinInfo } | { kind: "left" }
+    | { kind: "door" }
+    | { kind: "room"; join: JoinInfo; devices: DeviceChoice }
+    | { kind: "left" }
   >({ kind: "door" });
 
   const refresh = useCallback(async () => {
@@ -163,6 +165,7 @@ function WebinarLive() {
         <LiveRoom
           eventId={event.id}
           join={stage.join}
+          devices={stage.devices}
           refresh={() => requestJoinCredential(event.id, linkToken)}
           recheck={() => void refresh()}
           name={session?.fullName || "Guest"}
@@ -212,9 +215,9 @@ function WebinarLive() {
       name={session?.fullName || "Guest"}
       when={when}
       backstage={state === "BACKSTAGE"}
-      onJoin={async () => {
+      onJoin={async (devices) => {
         const join = await requestJoinCredential(event.id, linkToken);
-        setStage({ kind: "room", join });
+        setStage({ kind: "room", join, devices });
       }}
     />,
   );

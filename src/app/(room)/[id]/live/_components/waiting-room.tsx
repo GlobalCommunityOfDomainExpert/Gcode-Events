@@ -29,6 +29,9 @@ import { btnLight, btnOnDark } from "./room-frame";
 
 type MediaStatus = "asking" | "ready" | "blocked" | "unsupported";
 
+/** Whether to enter with the microphone and camera on. */
+export type DeviceChoice = { mic: boolean; cam: boolean };
+
 function useLocalMedia(enabled: boolean) {
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [status, setStatus] = useState<MediaStatus>("asking");
@@ -189,7 +192,7 @@ export function WaitingRoom({
   when: string;
   backstage: boolean;
   /** Asks the server for a credential; rejects when not allowed. */
-  onJoin: () => Promise<void>;
+  onJoin: (devices: DeviceChoice) => Promise<void>;
 }) {
   // Interactive: every attendee publishes too, so they get the camera check.
   const onStage = ROLE_CAN[role].publish || audience === "interactive";
@@ -203,7 +206,7 @@ export function WaitingRoom({
     try {
       // The server checks the registration and the time window, and mints a
       // credential for this role. Devices are only released once that works.
-      await onJoin();
+      await onJoin({ mic: media.mic, cam: media.cam });
       media.stop();
     } catch (err) {
       setError(
