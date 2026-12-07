@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { BASE_PATH } from "./src/lib/base-path";
+import { BASE_PATH, MY_PROFILE_URL } from "./src/lib/base-path";
 
 const nextConfig: NextConfig = {
   // @ffmpeg-installer/ffmpeg picks its platform binary via a runtime
@@ -15,6 +15,19 @@ const nextConfig: NextConfig = {
   // The events list is the homepage ("/events") and event pages sit right
   // under it ("/events/<id>"), from app/(public)/(events).
   basePath: BASE_PATH,
+
+  // Events has no profile page of its own: old links go to Advisory's.
+  // basePath: false so neither side gets /events added to it.
+  async redirects() {
+    return [
+      {
+        source: `${BASE_PATH}/profile`,
+        destination: MY_PROFILE_URL,
+        basePath: false,
+        permanent: false,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

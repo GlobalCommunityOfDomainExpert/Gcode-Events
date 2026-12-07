@@ -26,6 +26,7 @@ import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
 import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
 import { ProfileMenu, ProfileMenuUser } from "@/components/molecules";
+import { MY_PROFILE_URL } from "@/lib/base-path";
 import { isAdmin, Session } from "@/lib/auth/session";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
@@ -217,10 +218,16 @@ export function EventsShell({ session, children }: EventsShellProps) {
             transparent={transparent}
             mobileFooter={
               <div className="flex gap-3 p-3">
-                <Link href="/sign-in" className="text-body text-primary font-medium">
+                <Link
+                  href="/sign-in"
+                  className="text-body text-primary font-medium"
+                >
                   Sign In
                 </Link>
-                <Link href="/sign-up" className="text-body text-primary font-medium">
+                <Link
+                  href="/sign-up"
+                  className="text-body text-primary font-medium"
+                >
                   Register
                 </Link>
               </div>
@@ -282,7 +289,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="navbar"
                 user={user}
-                onViewProfile={() => router.push("/profile")}
+                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
                 onLogout={handleLogout}
               />
             </div>
@@ -301,7 +308,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="sidebar"
                 user={user}
-                onViewProfile={() => router.push("/profile")}
+                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
                 onLogout={handleLogout}
               />
             </div>
