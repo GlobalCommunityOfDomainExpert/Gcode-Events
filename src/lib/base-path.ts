@@ -17,3 +17,5 @@ export const appUrl = (path: string) =>
 // The GCODE profile lives in Advisory, a separate app on the same domain. Open
 // it with a full page load: next/link and the router would put /events in front.
 export const MY_PROFILE_URL = "/advisory/profile/view";
+export const EDIT_PROFILE_URL = "/advisory/profile";
+export const PROFILE_API_URL = "/advisory/api/profile";
