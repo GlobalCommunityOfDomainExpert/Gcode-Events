@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowLeft, Loader, RefreshCw } from "lucide-react";
 import { Icon } from "@/components/atoms";
 import type { WebinarRole } from "@/lib/webinar";
 import type { JoinInfo } from "@/lib/api/webinar";
@@ -24,6 +24,11 @@ import { withBasePath } from "@/lib/base-path";
 // required: without it the host answers 302 and drops the whole query string
 // (token, room, name), and Prebuilt then fails with error 4001.
 const PREBUILT_URL = "https://embed.videosdk.live/rtc-js-prebuilt/0.3.43/";
+
+// A phone call or another app takes the microphone and camera away from the
+// page, and the room inside the frame doesn't ask for them back. Coming back
+// after at least this long joins the room afresh, which does.
+const REJOIN_AFTER_HIDDEN_MS = 4000;
 
 /** The room id rides in the credential's claims. */
 function claimsOf(token: string): { roomId: string } {
@@ -61,6 +66,55 @@ export function LiveRoom({
   onLeave: () => void;
 }) {
   const [current, setCurrent] = useState(join);
+  // Each new value is a fresh join of the room (the frame is rebuilt).
+  const [joinCount, setJoinCount] = useState(0);
+  const latest = useRef({ refresh, recheck });
+  useEffect(() => {
+    latest.current = { refresh, recheck };
+  });
+  const reconnecting = useRef(false);
+
+  // A new credential, so the ticket and the door are checked again, then the
+  // room is joined again from scratch: the microphone and camera are
+  // requested anew. If the host has stepped away this lands on "waiting".
+  const reconnect = useCallback(async () => {
+    if (reconnecting.current) return;
+    reconnecting.current = true;
+    try {
+      const next = await latest.current.refresh();
+      setCurrent(next);
+      if (next.mode === "room") setJoinCount((n) => n + 1);
+    } catch {
+      latest.current.recheck();
+    } finally {
+      reconnecting.current = false;
+    }
+  }, []);
+
+  const inRoom = current.mode === "room";
+  useEffect(() => {
+    if (!inRoom) return;
+    let hiddenAt: number | null = null;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (away >= REJOIN_AFTER_HIDDEN_MS) void reconnect();
+    };
+    // Coming back from the back/forward cache is a return too.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) void reconnect();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [inRoom, reconnect]);
 
   // Interactive attendees wait here until the host has gone live.
   useEffect(() => {
@@ -81,13 +135,25 @@ export function LiveRoom({
   // participant list and layouts need the room, and it has its own Leave.
   if (current.mode === "room")
     return (
-      <PrebuiltRoom
-        credential={current.credential}
-        name={name}
-        role={role}
-        viewer={!!current.viewer}
-        devices={devices}
-      />
+      <>
+        <PrebuiltRoom
+          key={joinCount}
+          credential={current.credential}
+          name={name}
+          role={role}
+          viewer={!!current.viewer}
+          devices={devices}
+        />
+        <button
+          type="button"
+          onClick={() => void reconnect()}
+          title="No sound or picture? Reconnect"
+          aria-label="Reconnect audio and video"
+          className="fixed top-2 right-2 z-[60] grid size-8 place-items-center rounded-full bg-black/55 text-white/80 ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-white"
+        >
+          <Icon icon={RefreshCw} size="sm" className="size-4" />
+        </button>
+      </>
     );
 
   return (
