@@ -52,7 +52,6 @@ export function AuthedShell({ session, children }: AuthedShellProps) {
     <AppShell
       navbar={
         <Navbar
-          ctaLabel="Problem Feed"
           hasUnreadNotifications
           mobileFooter={
             <Sidebar

@@ -215,6 +215,16 @@ export function EventsShell({ session, children }: EventsShellProps) {
             secondaryCtaLabel="Sign In"
             onSecondaryCtaClick={() => router.push("/sign-in")}
             transparent={transparent}
+            mobileFooter={
+              <div className="flex gap-3 p-3">
+                <Link href="/sign-in" className="text-body text-primary font-medium">
+                  Sign In
+                </Link>
+                <Link href="/sign-up" className="text-body text-primary font-medium">
+                  Register
+                </Link>
+              </div>
+            }
           />
         }
         sidebar={null}

@@ -149,7 +149,7 @@ interface DesktopActionsProps {
   accountMenu?: ReactNode;
   secondaryCtaLabel?: string;
   onSecondaryCtaClick?: () => void;
-  ctaLabel: string;
+  ctaLabel?: string;
   onCtaClick?: () => void;
 }
 
@@ -163,7 +163,7 @@ function DesktopActions({
   onCtaClick,
 }: DesktopActionsProps) {
   return (
-    <div className="mr-5 hidden items-center gap-3 md:flex">
+    <div className="mr-5 hidden items-center gap-3 lg:flex">
       {accountMenu ?? (
         <>
           {secondaryCtaLabel && (
@@ -176,9 +176,11 @@ function DesktopActions({
               {secondaryCtaLabel}
             </Button>
           )}
-          <Button variant="accent" size="sm" onClick={onCtaClick}>
-            {ctaLabel}
-          </Button>
+          {ctaLabel && (
+            <Button variant="accent" size="sm" onClick={onCtaClick}>
+              {ctaLabel}
+            </Button>
+          )}
         </>
       )}
     </div>
@@ -346,13 +348,13 @@ export function Navbar({
           <DesktopNavLinks links={links} pathname={pathname} />
         </div>
 
-        {/* <DesktopActions
+        <DesktopActions
           accountMenu={accountMenu}
           secondaryCtaLabel={secondaryCtaLabel}
           onSecondaryCtaClick={onSecondaryCtaClick}
           ctaLabel={ctaLabel}
           onCtaClick={onCtaClick}
-        /> */}
+        />
 
         <div className="flex items-center gap-2 lg:hidden">
           {/* <button
