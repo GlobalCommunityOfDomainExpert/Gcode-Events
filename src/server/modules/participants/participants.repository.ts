@@ -199,6 +199,16 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       );
     },
 
+    // The phone typed at registration, kept on the account only when it has none (never overwrites a verified number).
+    async savePhoneIfEmpty(userId: string, phone: string): Promise<void> {
+      const db = await source();
+      await db.execute(
+        `UPDATE gcode_users SET phone = :phone
+          WHERE user_id = TO_NUMBER(:userId) AND phone IS NULL`,
+        { phone, userId },
+      );
+    },
+
     async accountByEmail(email: string): Promise<AccountRow | null> {
       const db = await source();
       return db.queryOne<AccountRow>(

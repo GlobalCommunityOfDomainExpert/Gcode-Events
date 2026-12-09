@@ -10,7 +10,6 @@ import { paymentsService } from "@/server/modules/payments/payments.service";
 // away when a coupon covers the whole price).
 export const POST = route(
   {
-    auth: "public",
     params: eventIdParamsSchema,
     body: createPaymentOrderSchema,
     rateLimit: [perIp("payment-order", 20, 60 * 60)],

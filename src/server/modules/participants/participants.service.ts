@@ -142,6 +142,9 @@ export const participantsService = {
         (admin && !!body.skipEmailVerification) ||
         EMAIL_VERIFICATION_EXEMPT_EVENTS.has(eventId),
     });
+    if (user && !registeringOther && body.phone) {
+      await repo.savePhoneIfEmpty(user.userId, body.phone).catch(() => {});
+    }
     return { participantId };
   },
 

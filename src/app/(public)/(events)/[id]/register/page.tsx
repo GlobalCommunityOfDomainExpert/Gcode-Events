@@ -33,7 +33,8 @@ import { createPaymentOrder, verifyPaymentOrder } from "@/lib/api/payments";
 import { validateCoupon, type CouponQuote } from "@/lib/api/coupons";
 import { submitUpiClaim } from "@/lib/api/upi-claims";
 import { ApiError } from "@/lib/api/client";
-import { getSession } from "@/lib/auth/session";
+import { syncSession } from "@/lib/api/auth";
+import { useSession } from "@/hooks/use-session";
 import { isRegistrationOpen, RegistrationCategory } from "@/lib/event";
 import {
   loadCashfreeCheckout,
@@ -41,7 +42,6 @@ import {
 } from "@/lib/payments/cashfree";
 import { watchPaymentOrder } from "@/lib/payments/watch-order";
 import { withBasePath } from "@/lib/base-path";
-import { VerifyEmailModal } from "./_components/verify-email-modal";
 import { RegisterSkeleton } from "./_components/register-skeleton";
 
 type Category = "ATTENDEE" | "PARTICIPANT";
@@ -82,20 +82,19 @@ function cashfreeUnregisteredMessage(orderId: string): string {
   return `Your payment was received but we couldn't complete your registration (for example, the event just sold out). You will be refunded — please contact support and quote reference ${orderId}.`;
 }
 
-// Signed-in users register as their session's account — the server already
-// has it, so there's nothing to ask. Guests (no session) go through
-// find-or-create-by-email, same as always, so full name + email are only
-// collected in that branch.
+// Registration needs an account. Anyone without a session is sent to sign in
+// and comes straight back here (same query string). The page shows who they
+// are (read-only, from the account); the phone is optional, to get WhatsApp
+// updates — only a paid ticket needs one (Cashfree).
 export default function EventRegisterPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { event, status } = useEvent(params.id);
-  const session = getSession();
+  const session = useSession();
+  // useSession is null until the first client render, and a gcode.in sign-in has the cookie but no snapshot yet: ask the server before deciding they are signed out.
+  const [sessionChecked, setSessionChecked] = useState(false);
 
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
-  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   // Kept as free text while typing (see clampQuantity) — clamping on every
   // keystroke snaps a cleared/partial field back to "1", making it
@@ -108,11 +107,6 @@ export default function EventRegisterPage() {
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [agreedToTerms, setAgreedToTerms] = useState(false);
-  // Tracks which email has actually passed OTP verification — cleared
-  // implicitly whenever the typed email no longer matches it, so editing
-  // the email after verifying forces a re-verify.
-  const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
-  const [showVerifyModal, setShowVerifyModal] = useState(false);
 
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] =
@@ -155,6 +149,21 @@ export default function EventRegisterPage() {
   // No cancellation flag on purpose: React StrictMode runs effect → cleanup →
   // effect in dev, and the ref guard makes the second run a no-op, so a
   // cleanup that cancelled the first run's polling would strand it.
+  useEffect(() => {
+    let live = true;
+    syncSession().then(() => live && setSessionChecked(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionChecked || session) return;
+    const query = searchParams.toString();
+    const back = `/${params.id}/register${query ? `?${query}` : ""}`;
+    router.replace(`/sign-in?redirect=${encodeURIComponent(back)}`);
+  }, [sessionChecked, session, searchParams, params.id, router]);
+
   const returnedOrderId = searchParams.get("cf_order_id");
   const handledReturn = useRef(false);
   useEffect(() => {
@@ -218,7 +227,7 @@ export default function EventRegisterPage() {
     }
   }, [event, searchParams]);
 
-  if (status === "loading") {
+  if (status === "loading" || !session) {
     return <RegisterSkeleton />;
   }
 
@@ -314,10 +323,6 @@ export default function EventRegisterPage() {
   async function handleApplyCoupon() {
     const trimmed = couponCode.trim();
     if (!trimmed) return;
-    if (!session && !email.trim()) {
-      setCouponError("Enter your email above first.");
-      return;
-    }
     setApplyingCoupon(true);
     setCouponError("");
     try {
@@ -326,7 +331,6 @@ export default function EventRegisterPage() {
         code: trimmed,
         quantity: currentQuantity,
         category,
-        ...(session ? {} : { email: email.trim() }),
       });
       setAppliedCoupon(result);
       setCouponValidatedFor({ quantity: currentQuantity, category });
@@ -346,10 +350,10 @@ export default function EventRegisterPage() {
       setUpiClaimError("Enter the UTR from your UPI app.");
       return;
     }
-    const claimEmail = session?.email ?? email.trim();
-    const claimName = session?.fullName ?? `${firstName.trim()} ${lastName.trim()}`.trim();
+    const claimEmail = session?.email ?? "";
+    const claimName = session?.fullName ?? "";
     if (!claimEmail || !claimName) {
-      setUpiClaimError("Enter your name and email above first.");
+      setUpiClaimError("Your account has no name or email on file.");
       return;
     }
     setUpiClaimSubmitting(true);
@@ -371,61 +375,31 @@ export default function EventRegisterPage() {
     }
   }
 
-  // Signed in: the server uses the session's account, so only the phone
-  // (Cashfree needs one) is sent. Guests send who they are.
-  function payerDetails() {
-    return session
-      ? { phone: phone.trim() }
-      : {
-          email: email.trim(),
-          fullName: `${firstName.trim()} ${lastName.trim()}`.trim(),
-          phone: phone.trim(),
-        };
-  }
-
   function submit() {
-    const nextFieldErrors: Record<string, string> = {};
-    if (!session) {
-      if (!firstName.trim())
-        nextFieldErrors["first-name"] = "First name is required.";
-      if (!lastName.trim())
-        nextFieldErrors["last-name"] = "Last name is required.";
-      if (!email.trim()) nextFieldErrors.email = "Email address is required.";
-      if (!phone.trim()) nextFieldErrors.phone = "Phone number is required.";
-    }
-    if (isPaid && !nextFieldErrors.phone && !isValidPhone(phone)) {
-      nextFieldErrors.phone = phone.trim()
-        ? "Enter a valid 10-digit phone number."
-        : "Phone number is required.";
-    }
-    if (Object.keys(nextFieldErrors).length) {
-      setFieldErrors(nextFieldErrors);
-      setError("");
-      const firstInvalidId = Object.keys(nextFieldErrors)[0];
-      if (window.matchMedia("(max-width: 767px)").matches) {
-        window.setTimeout(() => {
-          const input = document.getElementById(firstInvalidId);
-          input?.scrollIntoView({ behavior: "smooth", block: "center" });
-          input?.focus({ preventScroll: true });
-        }, 0);
+    const phoneEntered = phone.trim();
+    // Optional (WhatsApp updates) — but once typed it has to be a real number,
+    // and a paid ticket needs one for the payment provider.
+    if (isPaid && !phoneEntered) {
+      setFieldErrors({ phone: "Phone number is required for payment." });
+    } else if (phoneEntered && !isValidPhone(phoneEntered)) {
+      setFieldErrors({ phone: "Enter a valid 10-digit phone number." });
+    } else {
+      setFieldErrors({});
+      if (!agreedToTerms) {
+        setError("Please accept the Code of Conduct.");
+        return;
       }
+      proceed();
       return;
     }
-    setFieldErrors({});
-    if (!agreedToTerms) {
-      setError("Please accept the Code of Conduct.");
-      return;
+    setError("");
+    if (window.matchMedia("(max-width: 767px)").matches) {
+      window.setTimeout(() => {
+        const input = document.getElementById("phone");
+        input?.scrollIntoView({ behavior: "smooth", block: "center" });
+        input?.focus({ preventScroll: true });
+      }, 0);
     }
-    if (
-      !session &&
-      event?.id !== "422" &&
-      email.trim() !== verifiedEmail
-    ) {
-      setError("");
-      setShowVerifyModal(true);
-      return;
-    }
-    proceed();
   }
 
   async function proceed() {
@@ -438,13 +412,7 @@ export default function EventRegisterPage() {
       } else {
         // Signed in: the server registers the session's own account.
         const { participantId } = await registerForEvent(params.id, {
-          ...(session
-            ? {}
-            : {
-                email: email.trim(),
-                fullName: `${firstName.trim()} ${lastName.trim()}`.trim(),
-                phone: phone.trim(),
-              }),
+          phone: phone.trim() || undefined,
           quantity,
           category,
         });
@@ -460,12 +428,6 @@ export default function EventRegisterPage() {
     }
   }
 
-  function handleEmailVerified() {
-    setVerifiedEmail(email.trim());
-    setShowVerifyModal(false);
-    proceed();
-  }
-
   // Order is created (and later verified) server-side. Nothing the browser
   // reports is trusted: once checkout closes we ask the backend, which asks
   // Cashfree, whether the order is really paid. A closed tab is covered by
@@ -473,7 +435,7 @@ export default function EventRegisterPage() {
   // straight away, without checkout.
   async function payWithCashfree(quantity: number) {
     const order = await createPaymentOrder(params.id, {
-      ...payerDetails(),
+      phone: phone.trim() || undefined,
       quantity,
       category,
       couponCode: effectiveCoupon ? couponCode.trim() : undefined,
@@ -644,127 +606,52 @@ export default function EventRegisterPage() {
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <div className="space-y-4">
             <Card padding="md" className="space-y-4">
-              {session ? (
-                <>
-                  <p className="text-body text-text-primary">
-                    Registering as{" "}
-                    <span className="font-semibold">{session.fullName}</span>
-                  </p>
-                  {isPaid && (
-                    <FormField
-                      label="Phone Number"
-                      htmlFor="phone"
-                      required
-                      error={fieldErrors.phone}
-                    >
-                      <Input
-                        id="phone"
-                        type="tel"
-                        icon={Phone}
-                        value={phone}
-                        error={!!fieldErrors.phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value);
-                          if (e.target.value.trim())
-                            setFieldErrors((prev) => ({ ...prev, phone: "" }));
-                        }}
-                        placeholder="9876543210"
-                      />
-                    </FormField>
-                  )}
-                </>
-              ) : (
-                <>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField
-                      label="First Name"
-                      htmlFor="first-name"
-                      required
-                      error={fieldErrors["first-name"]}
-                    >
-                      <Input
-                        id="first-name"
-                        icon={User}
-                        value={firstName}
-                        error={!!fieldErrors["first-name"]}
-                        onChange={(e) => {
-                          setFirstName(e.target.value);
-                          if (e.target.value.trim())
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              "first-name": "",
-                            }));
-                        }}
-                        placeholder="First name"
-                      />
-                    </FormField>
-                    <FormField
-                      label="Last Name"
-                      htmlFor="last-name"
-                      required
-                      error={fieldErrors["last-name"]}
-                    >
-                      <Input
-                        id="last-name"
-                        icon={User}
-                        value={lastName}
-                        error={!!fieldErrors["last-name"]}
-                        onChange={(e) => {
-                          setLastName(e.target.value);
-                          if (e.target.value.trim())
-                            setFieldErrors((prev) => ({
-                              ...prev,
-                              "last-name": "",
-                            }));
-                        }}
-                        placeholder="Last name"
-                      />
-                    </FormField>
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <FormField
-                      label="Email Address"
-                      htmlFor="email"
-                      required
-                      error={fieldErrors.email}
-                    >
-                      <Input
-                        id="email"
-                        type="email"
-                        icon={Mail}
-                        value={email}
-                        error={!!fieldErrors.email}
-                        onChange={(e) => {
-                          setEmail(e.target.value);
-                          if (e.target.value.trim())
-                            setFieldErrors((prev) => ({ ...prev, email: "" }));
-                        }}
-                        placeholder="you@example.com"
-                      />
-                    </FormField>
-                    <FormField
-                      label="Phone Number"
-                      htmlFor="phone"
-                      required
-                      error={fieldErrors.phone}
-                    >
-                      <Input
-                        id="phone"
-                        type="tel"
-                        icon={Phone}
-                        value={phone}
-                        error={!!fieldErrors.phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value);
-                          if (e.target.value.trim())
-                            setFieldErrors((prev) => ({ ...prev, phone: "" }));
-                        }}
-                        placeholder="9876543210"
-                      />
-                    </FormField>
-                  </div>
-                </>
-              )}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <FormField label="Name" htmlFor="account-name">
+                  <Input
+                    id="account-name"
+                    icon={User}
+                    value={session.fullName}
+                    readOnly
+                    disabled
+                  />
+                </FormField>
+                <FormField label="Email Address" htmlFor="account-email">
+                  <Input
+                    id="account-email"
+                    type="email"
+                    icon={Mail}
+                    value={session.email ?? ""}
+                    readOnly
+                    disabled
+                  />
+                </FormField>
+              </div>
+              <FormField
+                label="Phone Number"
+                htmlFor="phone"
+                required={isPaid}
+                hint={
+                  isPaid
+                    ? "Needed by the payment provider. We can also send WhatsApp updates to it."
+                    : "Optional. Add it to get WhatsApp updates about this event."
+                }
+                error={fieldErrors.phone}
+              >
+                <Input
+                  id="phone"
+                  type="tel"
+                  icon={Phone}
+                  value={phone}
+                  error={!!fieldErrors.phone}
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (e.target.value.trim())
+                      setFieldErrors((prev) => ({ ...prev, phone: "" }));
+                  }}
+                  placeholder="9876543210"
+                />
+              </FormField>
               {maxQuantity !== 1 && (
                 <FormField
                   label="Number of Tickets"
@@ -790,12 +677,6 @@ export default function EventRegisterPage() {
                     }
                   />
                 </FormField>
-              )}
-              {!session && (
-                <p className="text-small text-text-secondary">
-                  No account needed — you can create a password later to manage
-                  your registrations.
-                </p>
               )}
             </Card>
 
@@ -946,14 +827,6 @@ export default function EventRegisterPage() {
           </div>
         </div>
       )}
-
-        <VerifyEmailModal
-          open={showVerifyModal}
-          email={email.trim()}
-          fullName={`${firstName.trim()} ${lastName.trim()}`.trim()}
-          onClose={() => setShowVerifyModal(false)}
-          onVerified={handleEmailVerified}
-        />
     </div>
   );
 }
