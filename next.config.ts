@@ -8,7 +8,9 @@ const nextConfig: NextConfig = {
   // require()'d by Node at runtime instead of bundled.
   // oracledb (src/infrastructure/database) loads optional native modules and
   // reads tnsnames/wallet files at runtime — bundling it breaks both.
-  serverExternalPackages: ["@ffmpeg-installer/ffmpeg", "oracledb"],
+  // pg (the Postgres driver) optionally require()s pg-native; keep it
+  // external so the bundler doesn't try to resolve that.
+  serverExternalPackages: ["@ffmpeg-installer/ffmpeg", "oracledb", "pg"],
 
   // Served under uat.gcode.in/events through a reverse proxy, which must
   // forward the path unchanged (no prefix stripping). See src/lib/base-path.ts.

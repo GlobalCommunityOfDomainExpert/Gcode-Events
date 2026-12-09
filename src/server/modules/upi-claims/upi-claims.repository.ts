@@ -20,7 +20,7 @@ export type UpiClaimRow = {
 };
 
 const COLUMNS = `id, event_id, email, full_name, utr, amount_claimed, status,
-  submitted_on, TO_CHAR(reviewed_by) AS reviewed_by, reviewed_on, participant_id`;
+  submitted_on, CAST(reviewed_by AS VARCHAR(40)) AS reviewed_by, reviewed_on, participant_id`;
 
 export function createUpiClaimsRepository(source: DbSource = standalone) {
   return {
@@ -70,8 +70,8 @@ export function createUpiClaimsRepository(source: DbSource = standalone) {
       const db = await source();
       const updated = await db.execute(
         `UPDATE gcode_upi_payment_claims
-            SET status = :status, reviewed_by = TO_NUMBER(:reviewerId),
-                reviewed_on = SYSTIMESTAMP
+            SET status = :status, reviewed_by = :reviewerId,
+                reviewed_on = CURRENT_TIMESTAMP
           WHERE id = :id AND status = 'PENDING'`,
         { id, status, reviewerId },
       );

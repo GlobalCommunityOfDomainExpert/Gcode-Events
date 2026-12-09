@@ -29,7 +29,7 @@ export interface CreateCouponInput {
   discountValue: number;
   maxRedemptions: number | null;
   // UTC wall-clock "yyyy-mm-ddThh:mi:ss": the columns are plain TIMESTAMPs
-  // compared with SYSTIMESTAMP, which runs in UTC on this database.
+  // compared with CURRENT_TIMESTAMP, which runs in UTC on this database.
   validFrom: string | null;
   validTo: string | null;
   createdBy: string;
@@ -60,8 +60,8 @@ export function createCouponsRepository(source: DbSource = standalone) {
                 c.is_active, c.created_on,
                 CASE
                   WHEN c.is_active = 0 THEN 'INACTIVE'
-                  WHEN c.valid_to IS NOT NULL AND c.valid_to < SYSTIMESTAMP THEN 'EXPIRED'
-                  WHEN c.valid_from IS NOT NULL AND c.valid_from > SYSTIMESTAMP THEN 'SCHEDULED'
+                  WHEN c.valid_to IS NOT NULL AND c.valid_to < CURRENT_TIMESTAMP THEN 'EXPIRED'
+                  WHEN c.valid_from IS NOT NULL AND c.valid_from > CURRENT_TIMESTAMP THEN 'SCHEDULED'
                   WHEN c.max_redemptions IS NOT NULL
                    AND c.redemption_count >= c.max_redemptions THEN 'EXHAUSTED'
                   ELSE 'ACTIVE'
@@ -93,7 +93,7 @@ export function createCouponsRepository(source: DbSource = standalone) {
            :eventId, :code, :discountType, :discountValue, :maxRedemptions,
            TO_TIMESTAMP(:validFrom, ${UTC_STAMP}),
            TO_TIMESTAMP(:validTo, ${UTC_STAMP}),
-           TO_NUMBER(:createdBy))
+           :createdBy)
          RETURNING id INTO :id`,
         { ...input, id: { out: "number" } },
       );
@@ -110,7 +110,7 @@ export function createCouponsRepository(source: DbSource = standalone) {
     async findUserEmail(userId: string): Promise<string | null> {
       const db = await source();
       const row = await db.queryOne<{ email: string }>(
-        "SELECT email FROM gcode_users WHERE user_id = TO_NUMBER(:userId)",
+        "SELECT email FROM gcode_users WHERE user_id = :userId",
         { userId },
       );
       return row?.email ?? null;
@@ -121,9 +121,9 @@ export function createCouponsRepository(source: DbSource = standalone) {
       const db = await source();
       return db.queryOne<CouponCheckRow>(
         `SELECT id, discount_type, discount_value, is_active,
-                CASE WHEN valid_from IS NOT NULL AND valid_from > SYSTIMESTAMP
+                CASE WHEN valid_from IS NOT NULL AND valid_from > CURRENT_TIMESTAMP
                      THEN 1 ELSE 0 END AS not_yet_valid,
-                CASE WHEN valid_to IS NOT NULL AND valid_to < SYSTIMESTAMP
+                CASE WHEN valid_to IS NOT NULL AND valid_to < CURRENT_TIMESTAMP
                      THEN 1 ELSE 0 END AS expired,
                 max_redemptions, redemption_count
            FROM gcode_coupons

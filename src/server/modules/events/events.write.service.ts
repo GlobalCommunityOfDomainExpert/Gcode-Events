@@ -33,7 +33,13 @@ import type {
   SaveEventBody,
   SaveEventResult,
 } from "./events.schemas";
-import { BASE_PATH } from "@/lib/base-path";
+import { sniffImage } from "@/lib/uploads/image-type";
+import {
+  deleteEventImage,
+  eventImageExtension,
+  uploadEventImage,
+  type EventImageKind,
+} from "@/infrastructure/storage/oci-object-storage";
 
 // Organizer writes. Saving an event used to be ~10 separate browser calls
 // (row, links, media, timeline, questions, re-read questions,
@@ -43,15 +49,10 @@ import { BASE_PATH } from "@/lib/base-path";
 // "What changed" (questions, stages, FAQs, categories) is worked out from
 // the database, not from what the browser says the event used to be.
 
-// Covers are stored in the database and served from our own origin.
-const COVER_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-]);
-const MAX_COVER_BYTES = 10 * 1024 * 1024;
+// Cover and card images go to OCI Object Storage (the "events" bucket);
+// the database keeps only their URL. Same cap as /uploads/image: Vercel
+// rejects function bodies over ~4.5 MB, and the browser downscales first.
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
 // The saved state the save diffs against; null when creating.
 interface Previous {
@@ -167,45 +168,57 @@ export const eventsWriteService = {
     });
   },
 
-  async uploadCover(
-    id: number,
-    bytes: Buffer,
-    contentType: string | null,
-  ): Promise<void> {
-    const mime = checkImage(bytes, contentType, "Cover");
-    const events = createEventsRepository();
-    if (!(await events.setCoverImage(id, bytes, mime)))
-      throw AppError.notFound("Event");
+  async uploadCover(id: number, bytes: Buffer): Promise<void> {
+    await uploadEventImageFor(id, "cover", bytes);
   },
 
-  async uploadCard(
-    id: number,
-    bytes: Buffer,
-    contentType: string | null,
-  ): Promise<void> {
-    const mime = checkImage(bytes, contentType, "Card image");
-    const events = createEventsRepository();
-    if (!(await events.setCardImage(id, bytes, mime)))
-      throw AppError.notFound("Event");
+  async uploadCard(id: number, bytes: Buffer): Promise<void> {
+    await uploadEventImageFor(id, "card", bytes);
   },
 };
 
-// The normalized MIME type of an uploaded cover/card image, or a 400.
-function checkImage(
+// Stores <id>/<kind>.<ext> in the bucket and points the event at it. A
+// re-upload with the same type overwrites the object; with a different type
+// the old object is removed so each event keeps one cover and one card.
+async function uploadEventImageFor(
+  id: number,
+  kind: EventImageKind,
   bytes: Buffer,
-  contentType: string | null,
-  what: string,
-): string {
-  const mime = (contentType ?? "").split(";")[0].trim().toLowerCase();
-  if (!COVER_TYPES.has(mime)) {
-    throw AppError.badRequest(
-      `${what} must be a JPEG, PNG, WebP, GIF or AVIF image`,
+): Promise<void> {
+  const what = kind === "cover" ? "Cover image" : "Card image";
+  if (bytes.length === 0) throw AppError.badRequest("The image is empty");
+  if (bytes.length > MAX_IMAGE_BYTES)
+    throw AppError.badRequest(`${what} must be 4 MB or smaller`);
+  // The bytes decide the type, not the declared Content-Type.
+  const image = sniffImage(bytes);
+  if (!image)
+    throw AppError.badRequest(`${what} must be a PNG, JPEG, WebP or GIF image`);
+
+  const events = createEventsRepository();
+  const previous = await events.imageUrls(id);
+  if (!previous) throw AppError.notFound("Event");
+
+  const url = await uploadEventImage(
+    id,
+    kind,
+    image.extension,
+    bytes,
+    image.mime,
+  );
+  await (kind === "cover"
+    ? events.setCoverImageUrl(id, url)
+    : events.setCardImageUrl(id, url));
+
+  const oldExt = eventImageExtension(
+    kind === "cover" ? previous.cover_image_url : previous.card_image_url,
+    id,
+    kind,
+  );
+  if (oldExt && oldExt !== image.extension) {
+    await deleteEventImage(id, kind, oldExt).catch((err) =>
+      console.error(`Couldn't delete the old ${kind} of event ${id}`, err),
     );
   }
-  if (bytes.length === 0) throw AppError.badRequest("The image is empty");
-  if (bytes.length > MAX_COVER_BYTES)
-    throw AppError.badRequest(`${what} must be 10 MB or smaller`);
-  return mime;
 }
 
 function stageCount(raw: string | null): number {
@@ -231,7 +244,7 @@ function stagesColumn(
 }
 
 // A local preview (blob:/data:) is never stored: the browser uploads the
-// bytes to /card-image after the save, which sets the URL itself.
+// bytes to /cover-image or /card-image after the save, which sets the URL.
 function isLocalPreview(url: string): boolean {
   return /^(blob:|data:)/i.test(url);
 }
@@ -318,10 +331,10 @@ async function saveChildren(
     await events.replacePartners(id, partners);
   }
 
-  // A linked card image (or clearing it). Uploaded images keep the URL the
-  // upload set, which the editor sends back as <base>/api/v1/events/:id/card-image.
+  // A linked card image (or clearing it). An uploaded one comes back as the
+  // bucket URL the upload stored, so it matches and nothing is written.
   const card = draft.cardImageUrl.trim();
-  if (!isLocalPreview(card) && !isServedCard(card, id)) {
+  if (!isLocalPreview(card)) {
     const next = card || null;
     if (next !== (previous?.cardImageUrl ?? null))
       await events.setCardImageUrl(id, next);
@@ -335,11 +348,6 @@ async function saveChildren(
   for (const categoryId of before) {
     if (!after.has(categoryId)) await events.removeCategory(id, categoryId);
   }
-}
-
-// The uploaded card image, as the editor got it back from the mapper.
-function isServedCard(url: string, id: number): boolean {
-  return url === `${BASE_PATH}/api/v1/events/${id}/card-image`;
 }
 
 // The saved questions in the same shape toQuestionsPayload produces, so the

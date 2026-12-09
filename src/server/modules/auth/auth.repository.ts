@@ -25,7 +25,7 @@ export interface PendingUserRow {
   [key: string]: unknown;
 }
 
-const USER_COLUMNS = `TO_CHAR(u.user_id) AS user_id, u.email, u.full_name,
+const USER_COLUMNS = `CAST(u.user_id AS VARCHAR(40)) AS user_id, u.email, u.full_name,
   u.role_id, r.role_name, u.password_hash`;
 
 function authRepository(db: Queryable) {
@@ -44,7 +44,7 @@ function authRepository(db: Queryable) {
       return db.queryOne<UserRow>(
         `SELECT ${USER_COLUMNS}
            FROM gcode_users u LEFT JOIN gcode_roles r ON r.role_id = u.role_id
-          WHERE u.user_id = TO_NUMBER(:userId)`,
+          WHERE u.user_id = :userId`,
         { userId },
       );
     },
@@ -81,15 +81,15 @@ function authRepository(db: Queryable) {
     }): Promise<void> {
       await db.execute(
         `MERGE INTO gcode_pending_users t
-         USING (SELECT :email AS email FROM dual) s ON (t.email = s.email)
+         USING (SELECT CAST(:email AS VARCHAR(4000)) AS email) s ON (t.email = s.email)
          WHEN MATCHED THEN UPDATE SET
            full_name = :fullName, phone = :phone, password_hash = :passwordHash,
-           otp_code = :otp, expires_at = SYSTIMESTAMP + INTERVAL '15' MINUTE,
+           otp_code = :otp, expires_at = CURRENT_TIMESTAMP + INTERVAL '15' MINUTE,
            is_verified = 'N'
          WHEN NOT MATCHED THEN
            INSERT (email, full_name, phone, password_hash, otp_code, expires_at)
            VALUES (:email, :fullName, :phone, :passwordHash, :otp,
-                   SYSTIMESTAMP + INTERVAL '15' MINUTE)`,
+                   CURRENT_TIMESTAMP + INTERVAL '15' MINUTE)`,
         p,
       );
     },
@@ -103,14 +103,14 @@ function authRepository(db: Queryable) {
     }): Promise<void> {
       await db.execute(
         `MERGE INTO gcode_pending_users t
-         USING (SELECT :email AS email FROM dual) s ON (t.email = s.email)
+         USING (SELECT CAST(:email AS VARCHAR(4000)) AS email) s ON (t.email = s.email)
          WHEN MATCHED THEN UPDATE SET
-           full_name = NVL(t.full_name, :fullName),
-           otp_code = :otp, expires_at = SYSTIMESTAMP + INTERVAL '15' MINUTE,
+           full_name = COALESCE(t.full_name, :fullName),
+           otp_code = :otp, expires_at = CURRENT_TIMESTAMP + INTERVAL '15' MINUTE,
            is_verified = 'N'
          WHEN NOT MATCHED THEN
            INSERT (email, full_name, otp_code, expires_at)
-           VALUES (:email, :fullName, :otp, SYSTIMESTAMP + INTERVAL '15' MINUTE)`,
+           VALUES (:email, :fullName, :otp, CURRENT_TIMESTAMP + INTERVAL '15' MINUTE)`,
         p,
       );
     },
@@ -121,7 +121,7 @@ function authRepository(db: Queryable) {
         `UPDATE gcode_pending_users SET is_verified = 'Y'
           WHERE email = :email
             AND UPPER(TRIM(otp_code)) = UPPER(TRIM(:code))
-            AND expires_at > SYSTIMESTAMP`,
+            AND expires_at > CURRENT_TIMESTAMP`,
         { email, code },
       );
       return updated > 0;
@@ -137,7 +137,7 @@ function authRepository(db: Queryable) {
            FROM gcode_pending_users
           WHERE email = :email AND is_verified = 'Y'
             AND password_hash IS NOT NULL
-            AND expires_at > SYSTIMESTAMP - INTERVAL '30' MINUTE`,
+            AND expires_at > CURRENT_TIMESTAMP - INTERVAL '30' MINUTE`,
         { email },
       );
     },
@@ -160,7 +160,7 @@ function authRepository(db: Queryable) {
       const out = await db.call<{ userId: string }>(
         `INSERT INTO gcode_users (email, full_name, phone, password_hash, role_id)
          VALUES (:email, :fullName, :phone, :passwordHash, :roleId)
-         RETURNING TO_CHAR(user_id) INTO :userId`,
+         RETURNING CAST(user_id AS VARCHAR(40)) INTO :userId`,
         { ...p, userId: { out: "string" } },
       );
       return out.userId;
@@ -175,11 +175,11 @@ function authRepository(db: Queryable) {
     }): Promise<void> {
       await db.execute(
         `UPDATE gcode_users SET
-           password_hash = NVL(:passwordHash, password_hash),
-           role_id       = NVL(role_id, :roleId),
-           full_name     = NVL(full_name, :fullName),
-           phone         = NVL(phone, :phone)
-         WHERE user_id = TO_NUMBER(:userId)`,
+           password_hash = COALESCE(:passwordHash, password_hash),
+           role_id       = COALESCE(role_id, :roleId),
+           full_name     = COALESCE(full_name, :fullName),
+           phone         = COALESCE(phone, :phone)
+         WHERE user_id = :userId`,
         {
           userId: p.userId,
           roleId: p.roleId,
@@ -192,7 +192,7 @@ function authRepository(db: Queryable) {
 
     async setUserRole(userId: string, roleId: number): Promise<void> {
       await db.execute(
-        "UPDATE gcode_users SET role_id = :roleId WHERE user_id = TO_NUMBER(:userId)",
+        "UPDATE gcode_users SET role_id = :roleId WHERE user_id = :userId",
         { userId, roleId },
       );
     },
@@ -218,7 +218,7 @@ function authRepository(db: Queryable) {
       );
       await db.execute(
         `INSERT INTO gcode_password_resets (token, email, expires_at)
-         VALUES (:token, :email, SYSTIMESTAMP + INTERVAL '30' MINUTE)`,
+         VALUES (:token, :email, CURRENT_TIMESTAMP + INTERVAL '30' MINUTE)`,
         { token, email },
       );
     },
@@ -226,7 +226,7 @@ function authRepository(db: Queryable) {
     async findResetEmail(token: string): Promise<string | null> {
       const row = await db.queryOne<{ email: string }>(
         `SELECT email FROM gcode_password_resets
-          WHERE token = :token AND expires_at > SYSTIMESTAMP`,
+          WHERE token = :token AND expires_at > CURRENT_TIMESTAMP`,
         { token },
       );
       return row?.email ?? null;

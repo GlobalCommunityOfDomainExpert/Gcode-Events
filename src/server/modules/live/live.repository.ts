@@ -37,10 +37,10 @@ export function createLiveRepository(source: DbSource = standalone) {
         `SELECT p.id AS participant_id,
                 p.user_name AS participant_name,
                 CASE WHEN p.id IS NOT NULL THEN s.round_id END AS round_id,
-                NVL(s.is_intermission, 'N') AS is_intermission,
+                COALESCE(s.is_intermission, 'N') AS is_intermission,
                 CASE WHEN p.id IS NOT NULL AND s.rating_started_on IS NOT NULL
                      THEN TO_CHAR(s.rating_started_on
-                                  + NUMTODSINTERVAL(${RATING_WINDOW_SECONDS}, 'SECOND'),
+                                  + INTERVAL '${RATING_WINDOW_SECONDS}' SECOND,
                                   'YYYY-MM-DD"T"HH24:MI:SS') || 'Z'
                 END AS window_closes_at,
                 (SELECT COUNT(*) FROM gcode_event_ratings r
@@ -76,14 +76,14 @@ export function createLiveRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `MERGE INTO gcode_event_live_state t
-         USING (SELECT :eventId AS event_id FROM dual) s
+         USING (SELECT CAST(:eventId AS INTEGER) AS event_id) s
             ON (t.event_id = s.event_id)
          WHEN MATCHED THEN UPDATE SET
            current_participant_id = :participantId, round_id = :roundId,
-           rating_started_on = NULL, updated_on = SYSTIMESTAMP
+           rating_started_on = NULL, updated_on = CURRENT_TIMESTAMP
          WHEN NOT MATCHED THEN
            INSERT (event_id, current_participant_id, round_id, updated_on)
-           VALUES (:eventId, :participantId, :roundId, SYSTIMESTAMP)`,
+           VALUES (:eventId, :participantId, :roundId, CURRENT_TIMESTAMP)`,
         { eventId, participantId, roundId },
       );
     },
@@ -93,7 +93,7 @@ export function createLiveRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `UPDATE gcode_event_participants
-            SET performed_at = NVL(performed_at, SYSTIMESTAMP)
+            SET performed_at = COALESCE(performed_at, CURRENT_TIMESTAMP)
           WHERE id = :participantId`,
         { participantId },
       );
@@ -103,13 +103,13 @@ export function createLiveRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `MERGE INTO gcode_event_live_state t
-         USING (SELECT :eventId AS event_id FROM dual) s
+         USING (SELECT CAST(:eventId AS INTEGER) AS event_id) s
             ON (t.event_id = s.event_id)
          WHEN MATCHED THEN UPDATE SET
-           is_intermission = :flag, updated_on = SYSTIMESTAMP
+           is_intermission = :flag, updated_on = CURRENT_TIMESTAMP
          WHEN NOT MATCHED THEN
            INSERT (event_id, is_intermission, updated_on)
-           VALUES (:eventId, :flag, SYSTIMESTAMP)`,
+           VALUES (:eventId, :flag, CURRENT_TIMESTAMP)`,
         { eventId, flag: active ? "Y" : "N" },
       );
     },
@@ -119,7 +119,7 @@ export function createLiveRepository(source: DbSource = standalone) {
       const db = await source();
       const updated = await db.execute(
         `UPDATE gcode_event_live_state
-            SET rating_started_on = SYSTIMESTAMP, updated_on = SYSTIMESTAMP
+            SET rating_started_on = CURRENT_TIMESTAMP, updated_on = CURRENT_TIMESTAMP
           WHERE event_id = :eventId AND current_participant_id IS NOT NULL`,
         { eventId },
       );
@@ -140,8 +140,8 @@ export function createLiveRepository(source: DbSource = standalone) {
       return db.queryOne(
         `SELECT current_participant_id, round_id,
                 CASE WHEN rating_started_on IS NOT NULL
-                      AND SYSTIMESTAMP <= rating_started_on
-                                          + NUMTODSINTERVAL(${RATING_WINDOW_SECONDS}, 'SECOND')
+                      AND CURRENT_TIMESTAMP <= rating_started_on
+                                          + INTERVAL '${RATING_WINDOW_SECONDS}' SECOND
                      THEN 1 ELSE 0 END AS is_open
            FROM gcode_event_live_state WHERE event_id = :eventId`,
         { eventId },
@@ -248,7 +248,7 @@ export function createLiveRepository(source: DbSource = standalone) {
       const row = await db.queryOne(
         `SELECT 1 AS found FROM gcode_event_reactions
           WHERE device_token = :deviceToken
-            AND created_on > SYSTIMESTAMP - INTERVAL '1' SECOND
+            AND created_on > CURRENT_TIMESTAMP - INTERVAL '1' SECOND
           FETCH FIRST 1 ROW ONLY`,
         { deviceToken },
       );
@@ -278,7 +278,7 @@ export function createLiveRepository(source: DbSource = standalone) {
       const { rows } = await db.query<{ id: number; emoji: string }>(
         `SELECT id, emoji, created_on FROM gcode_event_reactions
           WHERE performer_participant_id = :performerId
-            AND id > NVL(:sinceId, 0)
+            AND id > COALESCE(:sinceId, 0)
           ORDER BY id
           FETCH FIRST 200 ROWS ONLY`,
         { performerId, sinceId },

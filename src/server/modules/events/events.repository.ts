@@ -1,7 +1,8 @@
 import { COMPLIMENTARY_P } from "@/server/modules/participants/participants.repository";
 import "server-only";
 import type { BindParams } from "@/infrastructure/database";
-import { TZ_STAMP } from "@/server/db/timestamps";
+import { tzStampSql } from "@/server/db/dialect";
+import { purgeEventPostgres } from "./event-purge";
 import { standalone, type DbSource } from "@/server/db/transaction";
 import type { EventColumns } from "@/lib/event-draft/payloads";
 import type { ListEventsQuery } from "./events.schemas";
@@ -25,7 +26,7 @@ export interface EventSummaryRow {
   ticket_price: number | null;
   is_featured: number | null;
   cover_image_url: string | null;
-  card_image_url?: string | null;
+  card_image_url: string | null;
   banner_image_url: string | null;
   participation_link: string | null;
   registered_count: number;
@@ -91,7 +92,7 @@ export function createEventsRepository(source: DbSource = standalone) {
       const where = [`e.id NOT IN (${HIDDEN_FROM_LISTINGS.join(", ")})`];
       const binds: BindParams = { limit: q.limit, offset: q.offset };
       if (q.featured !== undefined) {
-        where.push("NVL(e.is_featured, 0) = :featured");
+        where.push("COALESCE(e.is_featured, 0) = :featured");
         binds.featured = q.featured ? 1 : 0;
       }
       if (q.typeId) {
@@ -113,9 +114,12 @@ export function createEventsRepository(source: DbSource = standalone) {
         binds.categoryId = q.categoryId;
       }
       if (q.search) {
-        // INSTR, not LIKE: a "%" or "_" typed by the user is matched literally.
-        where.push("INSTR(UPPER(e.title), UPPER(:search)) > 0");
-        binds.search = q.search;
+        // A "%", "_" or backslash typed by the user is escaped, so it
+        // matches literally.
+        where.push(
+          "UPPER(e.title) LIKE '%' || UPPER(:search) || '%' ESCAPE '\\'",
+        );
+        binds.search = q.search.replace(/[\\%_]/g, "\\$&");
       }
 
       const db = await source();
@@ -127,9 +131,9 @@ export function createEventsRepository(source: DbSource = standalone) {
               e.end_date, e.max_attendees, e.ticket_price, e.is_featured,
               e.cover_image_url, e.card_image_url, e.banner_image_url,
               e.participation_link,
-              (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+              (SELECT COALESCE(SUM(p.quantity), 0) FROM gcode_event_participants p
                 WHERE p.event_id = e.id AND p.active = 'Y') AS registered_count,
-              (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+              (SELECT COALESCE(SUM(p.quantity), 0) FROM gcode_event_participants p
                 WHERE p.event_id = e.id AND p.active = 'Y'
                   AND ${COMPLIMENTARY_P}) AS complimentary_count,
               COUNT(*) OVER () AS total_count
@@ -153,7 +157,7 @@ export function createEventsRepository(source: DbSource = standalone) {
                 e.ticket_price, e.is_featured, e.certificate_offered,
                 e.cover_image_url, e.card_image_url, e.banner_image_url,
                 e.is_external, e.external_url, e.created_by, e.created_on,
-                e.updated_by, e.updated_on, TO_CHAR(e.organizer_id) AS organizer_id,
+                e.updated_by, e.updated_on, CAST(e.organizer_id AS VARCHAR(40)) AS organizer_id,
                 e.max_tickets_per_registration, e.duration_text, e.rating_mode,
                 e.audio_recording_enabled, e.age_category_requirement,
                 e.track_submission_enabled, e.member_names_enabled,
@@ -163,12 +167,12 @@ export function createEventsRepository(source: DbSource = standalone) {
                 e.participant_label, e.participant_description, e.participant_price,
                 e.participant_capacity, e.participant_max_tickets_per_registration,
                 e.participant_registration_start, e.participant_registration_deadline,
-                (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+                (SELECT COALESCE(SUM(p.quantity), 0) FROM gcode_event_participants p
                   WHERE p.event_id = e.id AND p.active = 'Y'
                     AND p.category = 'PARTICIPANT') AS participant_registered_count,
                 gu.full_name AS organizer_name, gu.email AS organizer_email,
                 et.name AS type_name, m.mode_name, s.status_code,
-                (SELECT NVL(SUM(p.quantity), 0) FROM gcode_event_participants p
+                (SELECT COALESCE(SUM(p.quantity), 0) FROM gcode_event_participants p
                   WHERE p.event_id = e.id AND p.active = 'Y'
                     AND p.category = 'ATTENDEE') AS registered_count,
                 (SELECT COUNT(*) FROM gcode_event_interest i
@@ -298,7 +302,7 @@ export function createEventsRepository(source: DbSource = standalone) {
       return row?.card_image_url ?? null;
     },
 
-    // A linked (not uploaded) card image, or null to clear it.
+    // The card image URL (linked, or the bucket URL of an upload); null clears it.
     async setCardImageUrl(eventId: number, url: string | null): Promise<void> {
       const db = await source();
       await db.execute(
@@ -307,44 +311,15 @@ export function createEventsRepository(source: DbSource = standalone) {
       );
     },
 
-    async cardImage(eventId: number) {
+    // The stored cover and card URLs, or null when the event doesn't exist.
+    async imageUrls(eventId: number) {
       const db = await source();
       return db.queryOne<{
-        card_image: Buffer | null;
-        card_image_mime: string | null;
-      }>("SELECT card_image, card_image_mime FROM events WHERE id = :eventId", {
-        eventId,
-      });
-    },
-
-    // Same storage model as setCoverImage.
-    async setCardImage(
-      eventId: number,
-      bytes: Buffer,
-      mime: string,
-    ): Promise<boolean> {
-      const db = await source();
-      const updated = await db.execute(
-        `UPDATE events
-          SET card_image = :bytes, card_image_mime = :mime,
-              card_image_url = '/events/' || id || '/card-image-file',
-              updated_on = SYSTIMESTAMP
-        WHERE id = :eventId`,
-        { eventId, bytes, mime },
-      );
-      return updated > 0;
-    },
-
-    async coverImage(eventId: number) {
-      const db = await source();
-      return db.queryOne<{
-        cover_image: Buffer | null;
-        cover_image_mime: string | null;
+        cover_image_url: string | null;
+        card_image_url: string | null;
       }>(
-        "SELECT cover_image, cover_image_mime FROM events WHERE id = :eventId",
-        {
-          eventId,
-        },
+        "SELECT cover_image_url, card_image_url FROM events WHERE id = :eventId",
+        { eventId },
       );
     },
 
@@ -372,7 +347,7 @@ export function createEventsRepository(source: DbSource = standalone) {
       const cols = names.filter((n) => n !== "status_id");
       const out = await db.call<{ id: number }>(
         `INSERT INTO events (${[...cols, "status_id", "created_on"].join(", ")})
-         VALUES (${[...cols.map(bindFor), status, "SYSTIMESTAMP"].join(", ")})
+         VALUES (${[...cols.map(bindFor), status, "CURRENT_TIMESTAMP"].join(", ")})
          RETURNING id INTO :id`,
         { ...binds, id: { out: "number" } },
       );
@@ -401,15 +376,15 @@ export function createEventsRepository(source: DbSource = standalone) {
         }
       }
       await db.execute(
-        `UPDATE events SET ${[...set, "updated_by = :updated_by", "updated_on = SYSTIMESTAMP"].join(", ")}
+        `UPDATE events SET ${[...set, "updated_by = :updated_by", "updated_on = CURRENT_TIMESTAMP"].join(", ")}
           WHERE id = :eventId`,
         { ...binds, updated_by: updatedBy, eventId: id },
       );
     },
 
-    // gcode_purge_event (docs/sql/event-delete) clears every child table and
-    // refuses live payments (ORA-20402) or, without force, more than 2
-    // registrations on a published event (ORA-20401).
+    // gcode_purge_event (docs/sql/event-delete; ./event-purge on Postgres)
+    // clears every child table and refuses live payments or, without force,
+    // more than 2 registrations on a published event.
     async delete(id: number, force: boolean): Promise<void> {
       const db = await source();
       // EVENT_SOCIAL_LINKS has no foreign key to EVENTS, so the purge's
@@ -418,6 +393,10 @@ export function createEventsRepository(source: DbSource = standalone) {
       await db.execute("DELETE FROM event_social_links WHERE event_id = :id", {
         id,
       });
+      if (db.driver === "postgres") {
+        await purgeEventPostgres(db, id, force);
+        return;
+      }
       await db.call("BEGIN gcode_purge_event(:id, :force); END;", {
         id,
         force: force ? "Y" : "N",
@@ -441,7 +420,7 @@ export function createEventsRepository(source: DbSource = standalone) {
       items: {
         title: string;
         description: string | null;
-        startTime: string | null; // TO_TIMESTAMP_TZ form (toTzStamp)
+        startTime: string | null; // toTzStamp() form
         endTime: string | null;
         location: string | null;
         dayLabel: string | null;
@@ -458,8 +437,8 @@ export function createEventsRepository(source: DbSource = standalone) {
              (event_id, title, description, start_time, end_time, location,
               sort_order, day_label)
            VALUES (:eventId, :title, :description,
-                   TO_TIMESTAMP_TZ(:startTime, ${TZ_STAMP}),
-                   TO_TIMESTAMP_TZ(:endTime, ${TZ_STAMP}),
+                   ${tzStampSql(db.driver, "startTime")},
+                   ${tzStampSql(db.driver, "endTime")},
                    :location, :sortOrder, :dayLabel)`,
           { eventId, ...item },
         );
@@ -531,7 +510,8 @@ export function createEventsRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `MERGE INTO event_category_map t
-         USING (SELECT :eventId AS eid, :categoryId AS cid FROM dual) s
+         USING (SELECT CAST(:eventId AS INTEGER) AS eid,
+                        CAST(:categoryId AS INTEGER) AS cid) s
             ON (t.event_id = s.eid AND t.category_id = s.cid)
          WHEN NOT MATCHED THEN INSERT (event_id, category_id) VALUES (s.eid, s.cid)`,
         { eventId, categoryId },
@@ -556,24 +536,15 @@ export function createEventsRepository(source: DbSource = standalone) {
       return row?.n ?? 0;
     },
 
-    // Stores the cover in the database. cover_image_url keeps the old ORDS
-    // path: it's what the other app (and existing rows) use, and our mapper
-    // turns it into /api/v1/events/:id/cover-image.
-    async setCoverImage(
-      eventId: number,
-      bytes: Buffer,
-      mime: string,
-    ): Promise<boolean> {
+    // The uploaded cover's bucket URL.
+    async setCoverImageUrl(eventId: number, url: string): Promise<void> {
       const db = await source();
-      const updated = await db.execute(
+      await db.execute(
         `UPDATE events
-          SET cover_image = :bytes, cover_image_mime = :mime,
-              cover_image_url = '/events/' || id || '/cover-image-file',
-              updated_on = SYSTIMESTAMP
+          SET cover_image_url = :url, updated_on = CURRENT_TIMESTAMP
         WHERE id = :eventId`,
-        { eventId, bytes, mime },
+        { eventId, url },
       );
-      return updated > 0;
     },
   };
 }
@@ -663,8 +634,7 @@ const DATE_COLUMNS = new Set([
   "participant_registration_deadline",
 ]);
 
-const bindFor = (name: string) =>
-  name === "organizer_id" ? "TO_NUMBER(:organizer_id)" : `:${name}`;
+const bindFor = (name: string) => `:${name}`;
 
 // The package NVL'd its parameters, and Oracle stores '' as NULL: both
 // mean "not given".

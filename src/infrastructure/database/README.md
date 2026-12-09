@@ -2,8 +2,8 @@
 
 A thin, vendor-neutral data-access layer. App code talks to the
 `DatabaseClient` interface; the concrete database is chosen at runtime by
-`DB_DRIVER`. Today the only driver is Oracle (node-oracledb **Thin mode** — no
-Instant Client required).
+`DB_DRIVER`: Oracle (node-oracledb **Thin mode** — no Instant Client
+required) or Postgres (node-postgres, e.g. Supabase).
 
 ```
 src/infrastructure/database/
@@ -12,7 +12,8 @@ src/infrastructure/database/
 ├── errors.ts         # DatabaseError with vendor-neutral codes
 ├── config.ts         # reads env → DatabaseConfig
 └── drivers/
-    └── oracle.ts     # node-oracledb (Thin) implementation
+    ├── oracle.ts     # node-oracledb (Thin) implementation
+    └── postgres.ts   # node-postgres implementation
 ```
 
 ## Usage (server only — route handlers, server components, server actions)
@@ -55,16 +56,36 @@ Only ever import from `@/infrastructure/database`, never from `./drivers/*`.
 
 | Variable               | Required | Notes                                                        |
 | ---------------------- | -------- | ------------------------------------------------------------ |
-| `DB_DRIVER`            | no       | `oracle` (default)                                           |
+| `DB_DRIVER`            | no       | `oracle` (default) or `postgres`                             |
 | `DB_USER`              | yes      | Schema user                                                  |
 | `DB_PASSWORD`          | yes      |                                                              |
 | `DB_CONNECT_STRING`    | yes      | EZConnect, TNS alias, or full descriptor                     |
 | `DB_WALLET_DIR`        | mTLS     | Unzipped wallet dir (contains `tnsnames.ora`, `ewallet.pem`) |
 | `DB_WALLET_PEM_BASE64` | mTLS     | `base64 -w0 ewallet.pem`, instead of `DB_WALLET_DIR` (Vercel) |
 | `DB_WALLET_PASSWORD`   | mTLS     | Password chosen when downloading the wallet                  |
+| `DATABASE_URL`         | postgres | `postgres://user:password@host:port/db`                       |
+| `DB_SSL`               | no       | postgres: `false` turns TLS off (local only), default on      |
+| `DB_SSL_CA_BASE64`     | no       | postgres: `base64 -w0` of the server CA; verifies the server |
+| `DB_SCHEMA`            | no       | oracle: schema unqualified names resolve to                  |
+| `PG_SCHEMA`            | no       | postgres: same (search_path), default `public`               |
 | `DB_POOL_MIN`          | no       | default `0`                                                  |
 | `DB_POOL_MAX`          | no       | default `4`                                                  |
 | `DB_POOL_IDLE_TIMEOUT` | no       | seconds, default `60`                                        |
+
+### Supabase (Postgres)
+
+- Use the **Session pooler** string (_Connect → Session pooler_):
+  `postgres://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
+  The direct host `db.<ref>.supabase.co` is IPv6-only, and the transaction
+  pooler (port 6543) can't keep a transaction's session settings.
+- TLS is on by default. Without `DB_SSL_CA_BASE64` the link is encrypted but
+  the server isn't verified (libpq `sslmode=require`); set it to the CA from
+  _Database settings → SSL configuration_ to verify. `sslmode` in the URL is
+  ignored.
+- Things only Oracle has fail loudly on Postgres: PL/SQL calls (the
+  `RETURNING … INTO :out` form of `call()` is translated; anything else
+  isn't), APEX mail (`MAIL_DRIVER`) and `gcode_whatsapp_api`.
+- `DB_DRIVER=postgres` also defaults `PAYMENTS_DRIVER` to `node`.
 
 ### Autonomous Database
 
@@ -92,6 +113,9 @@ Only ever import from `@/infrastructure/database`, never from `./drivers/*`.
    `serverExternalPackages` in `next.config.ts`.
 
 Nothing outside this folder changes — as long as callers stick to portable
-SQL. Vendor-specific SQL (e.g. `FETCH FIRST`, `DUAL`, sequences) is the part a
-switch can't make free; keep it in repository/query modules rather than
-scattered through routes so there's one place to port.
+SQL. Write `CURRENT_TIMESTAMP`, `COALESCE`, `CAST(x AS VARCHAR(40))`,
+`INTERVAL '15' MINUTE`, `FETCH FIRST n ROWS ONLY`, `SELECT …` without
+`FROM dual`, and bind strings straight into numeric columns (no
+`TO_NUMBER`). The few fragments with no common form live in
+`src/server/db/dialect.ts`; branch on `db.driver` only where there's
+genuinely no portable SQL (e.g. the rate-limit upsert).

@@ -34,7 +34,7 @@ export function createPanelistsRepository(source: DbSource = standalone) {
     async listByEvent(eventId: number): Promise<PanelistRow[]> {
       const db = await source();
       const { rows } = await db.query<PanelistRow>(
-        `SELECT id, event_id, TO_CHAR(user_id) AS user_id, invited_email,
+        `SELECT id, event_id, CAST(user_id AS VARCHAR(40)) AS user_id, invited_email,
                 status, invited_by, invited_on, responded_on,
                 panelist_role, invite_note
            FROM gcode_event_panelists
@@ -90,8 +90,8 @@ export function createPanelistsRepository(source: DbSource = standalone) {
       const db = await source();
       const updated = await db.execute(
         `UPDATE gcode_event_panelists
-            SET status = :status, user_id = TO_NUMBER(:userId),
-                responded_on = SYSTIMESTAMP
+            SET status = :status, user_id = :userId,
+                responded_on = CURRENT_TIMESTAMP
           WHERE id = :id`,
         { id, userId, status },
       );

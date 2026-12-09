@@ -1,6 +1,7 @@
 import "server-only";
 import { DatabaseError } from "@/infrastructure/database/errors";
 import { standalone, type DbSource } from "@/server/db/transaction";
+import { sessionUserSql } from "@/server/db/dialect";
 
 // Plain SQL for registrations. The rules that used to live in
 // GCODE_EVENT_PARTICIPANTS_API are in registration.ts and
@@ -78,7 +79,7 @@ export type AccountRow = {
   is_phone_verified: string | null;
 };
 
-const ACCOUNT_COLUMNS = `TO_CHAR(user_id) AS user_id, email, full_name, phone,
+const ACCOUNT_COLUMNS = `CAST(user_id AS VARCHAR(40)) AS user_id, email, full_name, phone,
   is_phone_verified`;
 
 // True when row `p` belongs to an accepted speaker of its event.
@@ -94,11 +95,11 @@ export const SPEAKER_TICKET = "SPEAKER_INVITE";
 // when, or after, its holder accepted a speaker invite. One bought before that
 // was paid for.
 export const COMPLIMENTARY_P = `(p.created_by = '${SPEAKER_TICKET}'
-  OR (NVL(p.category, 'ATTENDEE') = 'ATTENDEE'
+  OR (COALESCE(p.category, 'ATTENDEE') = 'ATTENDEE'
     AND EXISTS (${SPEAKER_OF_P} AND p.applied_on >= sp.responded_on)))`;
 
 const PARTICIPANT_COLUMNS = `CASE WHEN EXISTS (${SPEAKER_OF_P}) THEN 1 ELSE 0 END AS is_speaker,
-  CASE WHEN ${COMPLIMENTARY_P} THEN 1 ELSE 0 END AS complimentary, p.id, p.event_id, TO_CHAR(p.user_id) AS user_id,
+  CASE WHEN ${COMPLIMENTARY_P} THEN 1 ELSE 0 END AS complimentary, p.id, p.event_id, CAST(p.user_id AS VARCHAR(40)) AS user_id,
   p.user_name, p.quantity, p.status, p.active, p.applied_on, gu.email, gu.phone,
   gr.role_name, p.category, p.audio_submission_url, p.audio_submitted_on`;
 
@@ -118,7 +119,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
                 p.active, p.applied_on, p.category
            FROM gcode_event_participants p
            JOIN events e ON e.id = p.event_id
-          WHERE p.user_id = TO_NUMBER(:userId)
+          WHERE p.user_id = :userId
           ORDER BY e.start_date DESC NULLS LAST`,
         { userId },
       );
@@ -154,7 +155,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
            FROM gcode_event_participants p
            JOIN gcode_users u ON u.user_id = p.user_id
           WHERE p.event_id = :eventId AND p.active = 'Y' AND p.status <> 'CANCELLED'
-            AND (u.user_id = TO_NUMBER(:userId) OR u.email = :email)`,
+            AND (u.user_id = :userId OR u.email = :email)`,
         { eventId, userId: who.userId ?? null, email: who.email ?? null },
       );
       return row?.id ?? null;
@@ -165,7 +166,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
     async registrationEvent(eventId: number): Promise<RegistrationEventRow | null> {
       const db = await source();
       const flag = (col: string, cmp: string) =>
-        `CASE WHEN ${col} IS NOT NULL AND SYSTIMESTAMP ${cmp} ${col} THEN 1 ELSE 0 END`;
+        `CASE WHEN ${col} IS NOT NULL AND CURRENT_TIMESTAMP ${cmp} ${col} THEN 1 ELSE 0 END`;
       return db.queryOne<RegistrationEventRow>(
         `SELECT title, start_date, city, venue_address, attendee_label,
                 participant_label, ticket_price, participant_price,
@@ -184,7 +185,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
     async booked(eventId: number, category: string): Promise<number> {
       const db = await source();
       const row = await db.queryOne<{ n: number }>(
-        `SELECT NVL(SUM(quantity), 0) AS n FROM gcode_event_participants
+        `SELECT COALESCE(SUM(quantity), 0) AS n FROM gcode_event_participants
           WHERE event_id = :eventId AND active = 'Y' AND category = :category`,
         { eventId, category },
       );
@@ -194,7 +195,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
     async accountById(userId: string): Promise<AccountRow | null> {
       const db = await source();
       return db.queryOne<AccountRow>(
-        `SELECT ${ACCOUNT_COLUMNS} FROM gcode_users WHERE user_id = TO_NUMBER(:userId)`,
+        `SELECT ${ACCOUNT_COLUMNS} FROM gcode_users WHERE user_id = :userId`,
         { userId },
       );
     },
@@ -233,7 +234,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
         const out = await db.call<{ userId: string }>(
           `INSERT INTO gcode_users (email, full_name, phone, is_phone_verified)
            VALUES (:email, :fullName, :phone, :phoneVerified)
-           RETURNING TO_CHAR(user_id) INTO :userId`,
+           RETURNING CAST(user_id AS VARCHAR(40)) INTO :userId`,
           { ...a, userId: { out: "string" } },
         );
         return out.userId;
@@ -261,14 +262,15 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       createdBy?: string;
     }): Promise<number> {
       const db = await source();
+      const dbUser = sessionUserSql(db.driver);
       const out = await db.call<{ id: number }>(
         `INSERT INTO gcode_event_participants (
            event_id, user_id, user_name, quantity, applied_on, status, active,
            category, created_by, created_on, updated_by, updated_on)
          VALUES (
-           :eventId, TO_NUMBER(:userId), :userName, :quantity, SYSTIMESTAMP,
-           :status, 'Y', :category, NVL(:createdBy, USER), SYSTIMESTAMP, USER,
-           SYSTIMESTAMP)
+           :eventId, :userId, :userName, :quantity, CURRENT_TIMESTAMP,
+           :status, 'Y', :category, COALESCE(:createdBy, ${dbUser}), CURRENT_TIMESTAMP, ${dbUser},
+           CURRENT_TIMESTAMP)
          RETURNING id INTO :id`,
         { ...p, createdBy: p.createdBy ?? null, id: { out: "number" } },
       );
@@ -285,7 +287,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       const db = await source();
       const { rows } = await db.query<{ id: number }>(
         `SELECT p.id FROM gcode_event_participants p
-          WHERE p.event_id = :eventId AND p.user_id = TO_NUMBER(:userId)
+          WHERE p.event_id = :eventId AND p.user_id = :userId
             AND p.active = 'Y' AND ${COMPLIMENTARY_P}
             AND NOT EXISTS (SELECT 1 FROM gcode_payment_orders_cf o
                              WHERE o.participant_id = p.id)
@@ -301,7 +303,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       await db.execute(
         `UPDATE gcode_event_participants
             SET status = 'CANCELLED', active = 'N',
-                updated_by = USER, updated_on = SYSTIMESTAMP
+                updated_by = ${sessionUserSql(db.driver)}, updated_on = CURRENT_TIMESTAMP
           WHERE id = :id`,
         { id },
       );
@@ -317,8 +319,8 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       const db = await source();
       return db.queryOne(
         `SELECT p.event_id,
-                CASE WHEN SYSTIMESTAMP >
-                          NVL(e.participant_registration_deadline, p.applied_on)
+                CASE WHEN CURRENT_TIMESTAMP >
+                          COALESCE(e.participant_registration_deadline, p.applied_on)
                           + INTERVAL '24' HOUR
                      THEN 0 ELSE 1 END AS is_open
            FROM gcode_event_participants p
@@ -332,7 +334,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       const db = await source();
       const out = await db.call<{ submittedOn: Date | null }>(
         `UPDATE gcode_event_participants
-            SET audio_submission_url = :url, audio_submitted_on = SYSTIMESTAMP
+            SET audio_submission_url = :url, audio_submitted_on = CURRENT_TIMESTAMP
           WHERE id = :id
           RETURNING audio_submitted_on INTO :submittedOn`,
         { id, url, submittedOn: { out: "date" } },

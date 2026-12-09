@@ -28,10 +28,10 @@ import type {
   ScoreRoundBody,
 } from "./rounds.schemas";
 
-function parseRubric(json: string | null): RoundCriterion[] {
+function parseRubric(json: string | unknown[] | null): RoundCriterion[] {
   if (!json) return [];
   try {
-    const items = JSON.parse(json) as {
+    const items = (typeof json === "string" ? JSON.parse(json) : json) as {
       id: number;
       round_id: number;
       sort_order: number;
