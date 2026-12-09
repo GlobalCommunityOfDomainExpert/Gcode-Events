@@ -36,6 +36,7 @@ import {
   priceTone,
 } from "@/lib/event";
 import { AttentionIsland } from "@/components/molecules/attention-island";
+import { ProfileNudge } from "@/components/molecules/profile-nudge";
 import { useEvent } from "@/hooks/use-event";
 import { useEvents } from "@/hooks/use-events";
 import { useLookup } from "@/hooks/use-lookup";
@@ -543,8 +544,11 @@ export default function EventsPage() {
       </div>
 
       <div className="flex flex-col gap-16">
-        {/* Signed-in users with an unfinished entry; renders nothing otherwise. */}
-        <AttentionIsland className="mt-10" />
+        {/* Reminders for signed-in users; hidden when there are none. */}
+        <div className="mt-10 space-y-3 empty:hidden">
+          <AttentionIsland />
+          <ProfileNudge />
+        </div>
 
         {/* --------------------------------------------------------- filters
             Single bar that morphs while pinning — see the effect above. The
