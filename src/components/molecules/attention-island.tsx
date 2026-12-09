@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { ButtonLink, Icon } from "@/components/atoms";
-import { FocusTile } from "./focus-tile";
+import { Banner } from "./banner";
 import { useSession } from "@/hooks/use-session";
 import { useMyTickets } from "@/hooks/use-my-tickets";
 import { entryTodoFor, timeLeft, type EntryTodo } from "@/lib/entry-status";
@@ -65,33 +65,35 @@ export function AttentionIsland({ className = "" }: { className?: string }) {
 
   return (
     <div className={className}>
-      <FocusTile
-        urgent
-        eyebrow="Action needed · entry incomplete"
-        value={timeLeft(top.deadline)}
-        label="left to complete your entry"
-        text={`${top.ticket.title} — still needs ${whatsMissing(top)}.${top.needsClip ? " Entries without an audio submission are disqualified." : ""}`}
-        actions={
-          <>
-            <ButtonLink href={top.href} variant="accent">
+      <Banner tone="danger">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 flex-1 basis-64">
+            <p className="font-semibold">
+              Entry incomplete · {timeLeft(top.deadline)} left
+              {more > 0 && ` · +${more} more`}
+            </p>
+            <p className="text-small text-text-primary truncate">
+              {top.ticket.title}
+            </p>
+            <p className="text-small text-text-secondary">
+              Still needs {whatsMissing(top)}.
+              {top.needsClip && " No audio clip means disqualification."}
+            </p>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <ButtonLink href={top.href} variant="accent" size="sm">
               Complete entry <Icon icon={ArrowRight} size="sm" />
             </ButtonLink>
             <ButtonLink
               href={`/${top.ticket.eventId}/registered?pid=${top.ticket.participantId}&info=complete`}
               variant="secondary"
+              size="sm"
             >
               View ticket
             </ButtonLink>
-          </>
-        }
-        footer={
-          more > 0 && (
-            <p className="text-small text-text-secondary">
-              +{more} more entr{more > 1 ? "ies" : "y"} waiting on you.
-            </p>
-          )
-        }
-      />
+          </div>
+        </div>
+      </Banner>
     </div>
   );
 }

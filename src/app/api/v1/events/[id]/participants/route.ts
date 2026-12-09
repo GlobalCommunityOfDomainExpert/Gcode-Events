@@ -13,10 +13,10 @@ export const GET = route(
 );
 
 // POST /api/v1/events/:id/participants → 201 { data: { participantId } }
-// Free registration: signed-in users register themselves; guests send a
-// verified email + name. Paid registrations go through the payment routes.
+// Free registration: signed-in users register themselves (sign-in required).
+// Paid registrations go through the payment routes.
 export const POST = route(
-  { auth: "public", params: eventIdParamsSchema, body: registerSchema },
+  { params: eventIdParamsSchema, body: registerSchema },
   async ({ params, body, user }) =>
     created(await participantsService.register(params.id, body, user)),
 );
