@@ -205,7 +205,7 @@ export function createParticipantsRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `UPDATE gcode_users SET phone = :phone
-          WHERE user_id = TO_NUMBER(:userId) AND phone IS NULL`,
+          WHERE user_id = :userId AND phone IS NULL`,
         { phone, userId },
       );
     },
