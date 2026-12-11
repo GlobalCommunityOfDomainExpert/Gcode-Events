@@ -11,6 +11,23 @@ const questions = vi.hoisted(
   () => ({}) as Record<string, ReturnType<typeof vi.fn>>,
 );
 const savedQuestions = vi.hoisted(() => ({ value: [] as unknown[] }));
+const storage = vi.hoisted(() => ({
+  uploadEventImage: vi.fn(),
+  deleteEventImage: vi.fn(),
+}));
+
+// Fake bucket: URLs look like https://os/b/events/o/<id>%2F<kind>.<ext>?v=1
+const BUCKET = "https://os/b/events/o/";
+vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
+  uploadEventImage: storage.uploadEventImage,
+  deleteEventImage: storage.deleteEventImage,
+  eventImageExtension: (url: string | null, id: number, kind: string) => {
+    if (!url?.startsWith(BUCKET)) return null;
+    const name = decodeURIComponent(url.slice(BUCKET.length).split("?")[0]);
+    const m = name.match(/^(\d+)\/(cover|card)\.(\w+)$/);
+    return m && Number(m[1]) === id && m[2] === kind ? m[3] : null;
+  },
+}));
 
 vi.mock("@/server/db/transaction", () => ({
   transaction: async (work: (tx: unknown) => unknown) => work({}),
@@ -67,8 +84,8 @@ function resetFakes() {
     "partnerCount",
     "replacePartners",
     "setCardImageUrl",
-    "setCoverImage",
-    "setCardImage",
+    "setCoverImageUrl",
+    "imageUrls",
   ])
     events[n] = vi.fn(async () => null);
   events.create.mockResolvedValue(42);
@@ -77,8 +94,17 @@ function resetFakes() {
   events.faqCount.mockResolvedValue(0);
   events.partnerCount.mockResolvedValue(0);
   events.getById.mockResolvedValue({ stages_json: null, card_image_url: null });
-  events.setCoverImage.mockResolvedValue(true);
-  events.setCardImage.mockResolvedValue(true);
+  events.imageUrls.mockResolvedValue({
+    cover_image_url: null,
+    card_image_url: null,
+  });
+  storage.uploadEventImage.mockReset();
+  storage.uploadEventImage.mockImplementation(
+    async (id: number, kind: string, ext: string) =>
+      `${BUCKET}${id}%2F${kind}.${ext}?v=1`,
+  );
+  storage.deleteEventImage.mockReset();
+  storage.deleteEventImage.mockResolvedValue(undefined);
   for (const n of [
     "replace",
     "advancedEnabled",
@@ -347,11 +373,11 @@ describe("update", () => {
   it("keeps an uploaded card image and clears one that was removed", async () => {
     events.getById.mockResolvedValue({
       stages_json: null,
-      card_image_url: "/events/5/card-image-file",
+      card_image_url: `${BUCKET}5%2Fcard.jpg?v=1`,
     });
     await eventsWriteService.update(
       5,
-      { draft: draft({ cardImageUrl: "/events/api/v1/events/5/card-image" }) },
+      { draft: draft({ cardImageUrl: `${BUCKET}5%2Fcard.jpg?v=1` }) },
       admin,
     );
     expect(events.setCardImageUrl).not.toHaveBeenCalled();
@@ -431,22 +457,71 @@ describe("patch / cover", () => {
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
-  it("only stores real raster images up to 10 MB", async () => {
-    const png = Buffer.from([0x89, 0x50]);
-    await eventsWriteService.uploadCover(5, png, "image/png; charset=binary");
-    expect(events.setCoverImage).toHaveBeenCalledWith(5, png, "image/png");
+  it("uploads a cover to <id>/cover.<ext> and stores only its URL", async () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await eventsWriteService.uploadCover(5, png);
+    expect(storage.uploadEventImage).toHaveBeenCalledWith(
+      5,
+      "cover",
+      "png",
+      png,
+      "image/png",
+    );
+    expect(events.setCoverImageUrl).toHaveBeenCalledWith(
+      5,
+      `${BUCKET}5%2Fcover.png?v=1`,
+    );
+    expect(storage.deleteEventImage).not.toHaveBeenCalled();
+  });
 
-    for (const type of ["image/svg+xml", "text/html", null]) {
+  it("removes the old object only when the image type changed", async () => {
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    events.imageUrls.mockResolvedValue({
+      cover_image_url: `${BUCKET}5%2Fcover.png?v=1`,
+      card_image_url: `${BUCKET}5%2Fcard.jpg?v=1`,
+    });
+    await eventsWriteService.uploadCover(5, jpg);
+    expect(storage.deleteEventImage).toHaveBeenCalledWith(5, "cover", "png");
+
+    storage.deleteEventImage.mockClear();
+    await eventsWriteService.uploadCard(5, jpg);
+    expect(events.setCardImageUrl).toHaveBeenCalledWith(
+      5,
+      `${BUCKET}5%2Fcard.jpg?v=1`,
+    );
+    expect(storage.deleteEventImage).not.toHaveBeenCalled();
+  });
+
+  it("never deletes an image outside the event's own objects", async () => {
+    const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    for (const url of [
+      "https://cdn.example/cover.png",
+      "/events/5/cover-image-file",
+      `${BUCKET}6%2Fcover.png?v=1`,
+    ]) {
+      events.imageUrls.mockResolvedValue({
+        cover_image_url: url,
+        card_image_url: null,
+      });
+      await eventsWriteService.uploadCover(5, jpg);
+    }
+    expect(storage.deleteEventImage).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-images, empty and oversized files, and unknown events", async () => {
+    for (const bytes of [
+      Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+      Buffer.alloc(0),
+      Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(4 * 1024 * 1024)]),
+    ]) {
       await expect(
-        eventsWriteService.uploadCover(5, png, type),
+        eventsWriteService.uploadCover(5, bytes),
       ).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
+    events.imageUrls.mockResolvedValue(null);
     await expect(
-      eventsWriteService.uploadCover(
-        5,
-        Buffer.alloc(10 * 1024 * 1024 + 1),
-        "image/png",
-      ),
-    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      eventsWriteService.uploadCover(5, Buffer.from([0xff, 0xd8, 0xff])),
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(storage.uploadEventImage).not.toHaveBeenCalled();
   });
 });

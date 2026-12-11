@@ -14,6 +14,25 @@ export function createRateLimitRepository(source: DbSource = standalone) {
       windowSec: number,
     ): Promise<{ hits: number; windowStart: Date }> {
       const db = await source();
+      if (db.driver === "postgres") {
+        // One atomic upsert; needs the unique key on bucket_key.
+        const row = await db.queryOne<{ hits: number; window_start: Date }>(
+          `INSERT INTO gcode_rate_limits AS r (bucket_key, window_start, hits)
+           VALUES (:key, CURRENT_TIMESTAMP, 1)
+           ON CONFLICT (bucket_key) DO UPDATE SET
+             hits = CASE WHEN r.window_start <= CURRENT_TIMESTAMP
+                                - CAST(:windowSec AS INTEGER) * INTERVAL '1 second'
+                         THEN 1 ELSE r.hits + 1 END,
+             window_start = CASE WHEN r.window_start <= CURRENT_TIMESTAMP
+                                       - CAST(:windowSec AS INTEGER) * INTERVAL '1 second'
+                                 THEN CURRENT_TIMESTAMP ELSE r.window_start END
+           RETURNING hits, window_start`,
+          { key, windowSec },
+        );
+        return { hits: Number(row!.hits), windowStart: row!.window_start };
+      }
+      // Oracle has no ON CONFLICT: update, else insert, else (lost the race
+      // to insert) update again.
       return db.call<{ hits: number; windowStart: Date }>(
         `DECLARE
            l_key VARCHAR2(120) := :key;
@@ -55,7 +74,7 @@ export function createRateLimitRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `DELETE FROM gcode_rate_limits
-          WHERE window_start < SYSTIMESTAMP - INTERVAL '1' DAY`,
+          WHERE window_start < CURRENT_TIMESTAMP - INTERVAL '1' DAY`,
       );
     },
   };

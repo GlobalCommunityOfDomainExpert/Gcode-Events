@@ -12,7 +12,7 @@ export function createInterestRepository(source: DbSource = standalone) {
     async findUserEmail(userId: string): Promise<string | null> {
       const db = await source();
       const row = await db.queryOne<{ email: string }>(
-        "SELECT LOWER(email) AS email FROM gcode_users WHERE user_id = TO_NUMBER(:userId)",
+        "SELECT LOWER(email) AS email FROM gcode_users WHERE user_id = :userId",
         { userId },
       );
       return row?.email ?? null;
@@ -21,7 +21,7 @@ export function createInterestRepository(source: DbSource = standalone) {
     async findUserIdByEmail(email: string): Promise<string | null> {
       const db = await source();
       const row = await db.queryOne<{ user_id: string }>(
-        `SELECT TO_CHAR(user_id) AS user_id FROM gcode_users
+        `SELECT CAST(user_id AS VARCHAR(40)) AS user_id FROM gcode_users
           WHERE LOWER(email) = :email FETCH FIRST 1 ROW ONLY`,
         { email },
       );
@@ -34,7 +34,7 @@ export function createInterestRepository(source: DbSource = standalone) {
       const row = await db.queryOne(
         `SELECT 1 AS found FROM gcode_pending_users
           WHERE LOWER(email) = :email AND is_verified = 'Y'
-            AND expires_at > SYSTIMESTAMP
+            AND expires_at > CURRENT_TIMESTAMP
           FETCH FIRST 1 ROW ONLY`,
         { email },
       );
@@ -52,7 +52,7 @@ export function createInterestRepository(source: DbSource = standalone) {
       try {
         await db.execute(
           `INSERT INTO gcode_event_interest (event_id, email, phone, user_id)
-           VALUES (:eventId, :email, :phone, TO_NUMBER(:userId))`,
+           VALUES (:eventId, :email, :phone, :userId)`,
           p,
         );
         return true;

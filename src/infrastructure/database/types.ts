@@ -3,7 +3,7 @@
 // database can be swapped by adding a driver under ./drivers and changing
 // DB_DRIVER, without touching callers.
 
-export type DatabaseDriver = "oracle";
+export type DatabaseDriver = "oracle" | "postgres";
 
 // Bind values the abstraction promises every driver can handle. Keep this
 // conservative: anything vendor-specific (Oracle cursors, Postgres arrays…)
@@ -34,6 +34,11 @@ export type CallParams = Record<string, BindValue | OutBind>;
 export type CallResult = Record<string, unknown>;
 
 export interface Queryable {
+  // Which database is behind this handle. Only for the rare statement that
+  // has no form both vendors accept (e.g. an upsert); everything else should
+  // stay portable SQL.
+  readonly driver: DatabaseDriver;
+
   // Runs a statement and returns its rows. Column names are lower-cased so
   // results look the same regardless of the vendor's identifier casing.
   query<T extends Row = Row>(
@@ -67,8 +72,6 @@ export interface Queryable {
 export type Transaction = Queryable;
 
 export interface DatabaseClient extends Queryable {
-  readonly driver: DatabaseDriver;
-
   transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;
 
   // Cheap round-trip for health checks.
@@ -106,5 +109,22 @@ export interface OracleConfig {
   pool: PoolConfig;
 }
 
+export interface PostgresConfig {
+  driver: "postgres";
+  // postgres://user:password@host:port/db. For Supabase use the Session
+  // pooler (aws-0-<region>.pooler.supabase.com:5432, user postgres.<ref>):
+  // db.<ref>.supabase.co is IPv6-only, and the transaction pooler (6543)
+  // can't hold a transaction's session settings.
+  connectionString: string;
+  // TLS on unless explicitly disabled (local Postgres). Supabase requires it.
+  ssl: boolean;
+  // PEM of the server's CA. Given, the server certificate is verified;
+  // otherwise TLS encrypts but doesn't verify (libpq sslmode=require).
+  sslCa?: string;
+  // Schema that unqualified names resolve to (search_path).
+  schema?: string;
+  pool: PoolConfig;
+}
+
 // Add new driver configs to this union as drivers are added.
-export type DatabaseConfig = OracleConfig;
+export type DatabaseConfig = OracleConfig | PostgresConfig;

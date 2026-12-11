@@ -186,6 +186,86 @@ export async function uploadImageObject(
   return `${objectHost()}/n/${namespaceName}/b/${bucketName}/o/${encodeURIComponent(objectName)}`;
 }
 
+// Event cover and card images live in their own bucket (OCI_EVENTS_BUCKET_NAME,
+// default "events") at "<eventId>/cover.<ext>" and "<eventId>/card.<ext>".
+// The name is reused on every upload, so the object can't be cached as
+// immutable: the returned URL carries ?v=<time> to bust caches instead.
+export type EventImageKind = "cover" | "card";
+
+function eventsBucket() {
+  return {
+    namespaceName: requiredEnv("OCI_NAMESPACE"),
+    bucketName: process.env.OCI_EVENTS_BUCKET_NAME || "events",
+  };
+}
+
+function eventImageObjectName(
+  eventId: number,
+  kind: EventImageKind,
+  extension: string,
+): string {
+  return `${eventId}/${kind}.${extension}`;
+}
+
+export async function uploadEventImage(
+  eventId: number,
+  kind: EventImageKind,
+  extension: string,
+  body: Buffer,
+  contentType: string,
+): Promise<string> {
+  const { namespaceName, bucketName } = eventsBucket();
+  const objectName = eventImageObjectName(eventId, kind, extension);
+  await getClient().putObject({
+    namespaceName,
+    bucketName,
+    objectName,
+    putObjectBody: body,
+    contentLength: body.length,
+    contentType,
+    cacheControl: "public, max-age=300, stale-while-revalidate=86400",
+  });
+  return `${objectHost()}/n/${namespaceName}/b/${bucketName}/o/${encodeURIComponent(objectName)}?v=${Date.now()}`;
+}
+
+// The extension of a stored event image URL ("<id>/<kind>.<ext>" in the events
+// bucket), or null when the URL points anywhere else (legacy or external).
+export function eventImageExtension(
+  url: string | null,
+  eventId: number,
+  kind: EventImageKind,
+): string | null {
+  if (!url) return null;
+  const { namespaceName, bucketName } = eventsBucket();
+  const prefix = `${objectHost()}/n/${namespaceName}/b/${bucketName}/o/`;
+  if (!url.startsWith(prefix)) return null;
+  const objectName = decodeURIComponent(
+    url.slice(prefix.length).split(/[?#]/)[0],
+  );
+  const match = objectName.match(/^(\d+)\/(cover|card)\.([a-z0-9]+)$/);
+  if (!match || Number(match[1]) !== eventId || match[2] !== kind) return null;
+  return match[3];
+}
+
+// Best effort: a missing object is fine.
+export async function deleteEventImage(
+  eventId: number,
+  kind: EventImageKind,
+  extension: string,
+): Promise<void> {
+  const { namespaceName, bucketName } = eventsBucket();
+  try {
+    await getClient().deleteObject({
+      namespaceName,
+      bucketName,
+      objectName: eventImageObjectName(eventId, kind, extension),
+    });
+  } catch (err) {
+    if ((err as { statusCode?: number }).statusCode === 404) return;
+    throw err;
+  }
+}
+
 // Large uploads (bigger than Vercel's serverless function body cap, ~4.5MB)
 // go through OCI's multipart upload API instead of a single putObject — same
 // server-proxy trust model, just split into parts so no single request body

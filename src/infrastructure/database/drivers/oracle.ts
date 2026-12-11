@@ -217,6 +217,7 @@ function bindConnection(
   }
 
   return {
+    driver: "oracle",
     query: run,
     async queryOne<T extends Row>(
       sql: string,
@@ -331,7 +332,6 @@ export async function createOracleClient(
   );
 
   return {
-    driver: "oracle",
     ...pooled,
 
     async transaction<T>(work: (tx: Transaction) => Promise<T>): Promise<T> {

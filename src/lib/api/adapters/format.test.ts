@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import { resolveImageUrl } from "./format";
 
 describe("resolveImageUrl", () => {
-  it("prefixes the legacy ORDS cover and card paths with the base path", () => {
-    expect(resolveImageUrl("/events/481/cover-image-file")).toBe("/events/api/v1/events/481/cover-image");
-    expect(resolveImageUrl("/events/481/card-image-file")).toBe("/events/api/v1/events/481/card-image");
+  it("no longer serves the legacy database-held image paths", () => {
+    expect(resolveImageUrl("/events/481/cover-image-file")).toBeUndefined();
   });
 
   it("prefixes bare same-origin paths", () => {

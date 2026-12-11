@@ -16,6 +16,7 @@ export type {
   CallResult,
   OutBind,
   DatabaseClient,
+  DatabaseDriver,
   Queryable,
   QueryResult,
   Row,
@@ -29,6 +30,10 @@ async function createClient(config: DatabaseConfig): Promise<DatabaseClient> {
       // Imported lazily so only the selected driver's package is loaded.
       const { createOracleClient } = await import("./drivers/oracle");
       return createOracleClient(config);
+    }
+    case "postgres": {
+      const { createPostgresClient } = await import("./drivers/postgres");
+      return createPostgresClient(config);
     }
   }
 }

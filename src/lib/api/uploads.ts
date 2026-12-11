@@ -1,18 +1,27 @@
 import { ApiError, v1Request } from "./client";
 
 export type ImageUploadKind = "gallery" | "logo";
+export type DownscaleKind = ImageUploadKind | "cover" | "card";
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 
 // Longest edge after downscaling. Keeps every upload well under the
 // serverless body limit; logos stay small and keep their transparency.
-const MAX_EDGE: Record<ImageUploadKind, number> = { gallery: 1600, logo: 400 };
+const MAX_EDGE: Record<DownscaleKind, number> = {
+  gallery: 1600,
+  logo: 400,
+  cover: 2048,
+  card: 1600,
+};
 
-async function decode(file: File): Promise<ImageBitmap> {
+async function decode(file: Blob): Promise<ImageBitmap> {
   return createImageBitmap(file);
 }
 
-async function downscale(file: File, kind: ImageUploadKind): Promise<Blob> {
+export async function downscale(
+  file: Blob,
+  kind: DownscaleKind,
+): Promise<Blob> {
   const bitmap = await decode(file);
   const edge = MAX_EDGE[kind];
   const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));

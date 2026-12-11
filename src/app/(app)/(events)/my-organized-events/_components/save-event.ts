@@ -4,6 +4,7 @@ import {
   uploadCardImage,
   uploadCoverImage,
 } from "@/lib/api/events";
+import { downscale } from "@/lib/api/uploads";
 import { EventDetailData } from "@/lib/zod/event";
 
 // The editor's create and edit paths. The server saves the event and every
@@ -23,14 +24,25 @@ async function uploadPickedImages(
   warnings: string[],
 ) {
   const picked = [
-    { url: data.coverImageUrl, upload: uploadCoverImage, name: "cover image" },
-    { url: data.cardImageUrl, upload: uploadCardImage, name: "card image" },
-  ];
-  for (const { url, upload, name } of picked) {
+    {
+      url: data.coverImageUrl,
+      upload: uploadCoverImage,
+      kind: "cover",
+      name: "cover image",
+    },
+    {
+      url: data.cardImageUrl,
+      upload: uploadCardImage,
+      kind: "card",
+      name: "card image",
+    },
+  ] as const;
+  for (const { url, upload, kind, name } of picked) {
     if (!url.startsWith("blob:")) continue;
     try {
+      // Downscaled to keep the body under the server's 4 MB cap.
       const blob = await fetch(url).then((r) => r.blob());
-      await upload(id, blob);
+      await upload(id, await downscale(blob, kind));
     } catch {
       warnings.push(`The ${name} couldn't be uploaded`);
     }
