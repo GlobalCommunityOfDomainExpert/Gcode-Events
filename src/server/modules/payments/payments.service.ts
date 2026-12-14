@@ -19,7 +19,11 @@ import type {
 // Both enforce every registration rule (window, capacity, already
 // registered, verified email, phone) with the same messages, which reach
 // the user as 400s.
-const nodePath = () => process.env.PAYMENTS_DRIVER === "node";
+// On Postgres the package doesn't exist, so the Node path is the only one
+// (unless PAYMENTS_DRIVER is set explicitly).
+const nodePath = () =>
+  (process.env.PAYMENTS_DRIVER ??
+    (process.env.DB_DRIVER === "postgres" ? "node" : "")) === "node";
 
 export const paymentsService = {
   async createOrder(

@@ -1,7 +1,7 @@
 import { DatabaseError } from "./errors";
 import type { DatabaseConfig, DatabaseDriver, PoolConfig } from "./types";
 
-const SUPPORTED_DRIVERS: readonly DatabaseDriver[] = ["oracle"];
+const SUPPORTED_DRIVERS: readonly DatabaseDriver[] = ["oracle", "postgres"];
 
 function requiredEnv(name: string): string {
   const value = process.env[name];
@@ -61,6 +61,19 @@ export function loadDatabaseConfig(): DatabaseConfig {
           : undefined,
         walletPassword: process.env.DB_WALLET_PASSWORD || undefined,
         schema: process.env.DB_SCHEMA || undefined,
+        pool: poolConfig(),
+      };
+    case "postgres":
+      return {
+        driver,
+        connectionString: requiredEnv("DATABASE_URL"),
+        ssl: process.env.DB_SSL !== "false",
+        sslCa: process.env.DB_SSL_CA_BASE64
+          ? Buffer.from(process.env.DB_SSL_CA_BASE64, "base64").toString("utf8")
+          : undefined,
+        // Not DB_SCHEMA: that's the Oracle schema, so both can stay set
+        // while switching DB_DRIVER. Unset = the database default (public).
+        schema: process.env.PG_SCHEMA || undefined,
         pool: poolConfig(),
       };
   }

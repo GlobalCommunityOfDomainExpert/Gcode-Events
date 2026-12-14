@@ -6,18 +6,10 @@ import { eventsService } from "@/server/modules/events/events.service";
 // A route, not Next's opengraph-image file: that one's URL lost the base path.
 const size = { width: 1200, height: 630 };
 
-// The card renders server-side, where a relative URL can't be fetched: a
-// database-stored cover is inlined as a data URI; absolute URLs load as-is.
-async function coverSource(
-  eventId: number,
-  url: string | null,
-): Promise<string | undefined> {
-  if (!url) return undefined;
-  if (url.startsWith("http")) return url;
-  const cover = await eventsService.coverImage(eventId);
-  return cover
-    ? `data:${cover.mime};base64,${cover.bytes.toString("base64")}`
-    : undefined;
+// The card renders server-side: only an absolute URL (the OCI bucket) can
+// be fetched; anything else (a legacy path) is skipped.
+function coverSource(url: string | null): string | undefined {
+  return url?.startsWith("http") ? url : undefined;
 }
 
 // Social crawlers crop to ~1.91:1, but organizer covers are arbitrary shapes
@@ -34,7 +26,7 @@ export async function GET(
   try {
     const detail = await eventsService.get(Number(id));
     title = detail.title;
-    cover = await coverSource(detail.id, detail.coverImageUrl);
+    cover = coverSource(detail.coverImageUrl);
   } catch {
     // fall through to the text-only card
   }

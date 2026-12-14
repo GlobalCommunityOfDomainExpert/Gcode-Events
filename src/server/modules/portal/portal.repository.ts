@@ -4,7 +4,7 @@ import { standalone, type DbSource } from "@/server/db/transaction";
 
 // Organizer portal + live room tables (docs/sql/organizer-portal/01_tables.sql).
 // Plain SQL, no package: every decision is made in the services. Times are
-// plain TIMESTAMPs in UTC (SYSTIMESTAMP runs in UTC on this database) and are
+// plain TIMESTAMPs in UTC (CURRENT_TIMESTAMP runs in UTC on this database) and are
 // read back as ISO strings.
 
 export type TeamRole =
@@ -229,7 +229,7 @@ export function createPortalRepository(source: DbSource = standalone) {
     async managedEventIds(userId: string): Promise<number[]> {
       const db = await source();
       const { rows } = await db.query<{ id: number }>(
-        `SELECT id FROM events WHERE organizer_id = TO_NUMBER(:userId)
+        `SELECT id FROM events WHERE organizer_id = :userId
          UNION
          SELECT event_id FROM gcode_event_team
           WHERE user_id = :userId
@@ -286,8 +286,8 @@ export function createPortalRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `UPDATE gcode_event_team
-            SET status = 'ACTIVE', user_id = NVL(user_id, :userId),
-                activated_on = NVL(activated_on, SYSTIMESTAMP)
+            SET status = 'ACTIVE', user_id = COALESCE(user_id, :userId),
+                activated_on = COALESCE(activated_on, CURRENT_TIMESTAMP)
           WHERE id = :id`,
         { id, userId },
       );
@@ -339,13 +339,11 @@ export function createPortalRepository(source: DbSource = standalone) {
     }): Promise<number> {
       const db = await source();
       const { id } = await db.call<{ id: number }>(
-        `BEGIN
-           INSERT INTO gcode_event_share_links
-             (event_id, label, role, token_hash, created_by, expires_on)
-           VALUES (:eventId, :label, :role, :tokenHash, :createdBy,
-                   TO_TIMESTAMP(:expiresOn, ${UTC_STAMP}))
-           RETURNING id INTO :id;
-         END;`,
+        `INSERT INTO gcode_event_share_links
+           (event_id, label, role, token_hash, created_by, expires_on)
+         VALUES (:eventId, :label, :role, :tokenHash, :createdBy,
+                 TO_TIMESTAMP(:expiresOn, ${UTC_STAMP}))
+         RETURNING id INTO :id`,
         {
           eventId: l.eventId,
           label: l.label,
@@ -362,7 +360,7 @@ export function createPortalRepository(source: DbSource = standalone) {
     async revokeLink(id: number): Promise<void> {
       const db = await source();
       await db.execute(
-        `UPDATE gcode_event_share_links SET revoked_on = SYSTIMESTAMP
+        `UPDATE gcode_event_share_links SET revoked_on = CURRENT_TIMESTAMP
           WHERE id = :id AND revoked_on IS NULL`,
         { id },
       );
@@ -453,7 +451,7 @@ export function createPortalRepository(source: DbSource = standalone) {
       await db.execute(
         `UPDATE gcode_event_webinar
             SET ${cols.map((c) => `${c} = :${c}`).join(", ")},
-                updated_on = SYSTIMESTAMP
+                updated_on = CURRENT_TIMESTAMP
           WHERE event_id = :eventId`,
         {
           eventId,
@@ -546,11 +544,12 @@ export function createPortalRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `MERGE INTO gcode_event_live_attendance a
-         USING (SELECT :eventId AS event_id, :participantId AS participant_id FROM dual) s
+         USING (SELECT CAST(:eventId AS INTEGER) AS event_id,
+                        CAST(:participantId AS INTEGER) AS participant_id) s
             ON (a.event_id = s.event_id AND a.participant_id = s.participant_id)
-         WHEN MATCHED THEN UPDATE SET a.last_joined = SYSTIMESTAMP, a.last_left = NULL
+         WHEN MATCHED THEN UPDATE SET last_joined = CURRENT_TIMESTAMP, last_left = NULL
          WHEN NOT MATCHED THEN INSERT (event_id, participant_id, first_joined, last_joined)
-           VALUES (s.event_id, s.participant_id, SYSTIMESTAMP, SYSTIMESTAMP)`,
+           VALUES (s.event_id, s.participant_id, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
         { eventId, participantId },
       );
     },
@@ -559,7 +558,7 @@ export function createPortalRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `UPDATE gcode_event_live_attendance
-            SET last_left = SYSTIMESTAMP, last_joined = NULL,
+            SET last_left = CURRENT_TIMESTAMP, last_joined = NULL,
                 seconds_in = seconds_in + :addSeconds
           WHERE id = :id`,
         { id, addSeconds },

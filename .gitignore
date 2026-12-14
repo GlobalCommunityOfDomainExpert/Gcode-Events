@@ -50,3 +50,6 @@ docs/.vitepress/cache/
 
 # Session handoff docs: local only, never committed
 docs/*handoff*.md
+
+# graphify knowledge graph (local only)
+graphify-out/

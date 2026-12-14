@@ -1,6 +1,6 @@
 import "server-only";
 
-// ISO 8601 with an offset → a string for TO_TIMESTAMP_TZ(:x, TZ_STAMP),
+// ISO 8601 with an offset → a string for tzStampSql() (./dialect),
 // keeping the offset as the packages' JSON_TABLE TIMESTAMP WITH TIME ZONE
 // columns did ("…T10:00:00+05:30" stays +05:30; "Z" becomes +00:00).
 // Fractions of a second are dropped. Throws on anything else.

@@ -34,9 +34,9 @@ describe("create", () => {
     ).resolves.toBe(42);
     const { sql, binds } = calls[0];
     expect(squash(sql)).toContain(
-      "(SELECT id FROM event_status WHERE status_code = 'DRAFT'), SYSTIMESTAMP)",
+      "(SELECT id FROM event_status WHERE status_code = 'DRAFT'), CURRENT_TIMESTAMP)",
     );
-    expect(sql).toContain("TO_NUMBER(:organizer_id)");
+    expect(sql).toContain(":organizer_id, (SELECT id FROM event_status");
     expect(binds).toMatchObject({
       title: "Hack",
       ticket_price: 0,
@@ -76,7 +76,7 @@ describe("update", () => {
     await repo.update(5, { title: "New", summary: "", city: null as never }, "ada");
     const { sql, binds } = calls[0];
     expect(squash(sql)).toBe(
-      "UPDATE events SET title = :title, updated_by = :updated_by, updated_on = SYSTIMESTAMP WHERE id = :eventId",
+      "UPDATE events SET title = :title, updated_by = :updated_by, updated_on = CURRENT_TIMESTAMP WHERE id = :eventId",
     );
     expect(binds).toEqual({ title: "New", updated_by: "ada", eventId: 5 });
   });

@@ -1,5 +1,6 @@
 import "server-only";
-import { TZ_STAMP } from "@/server/db/timestamps";
+import type { DatabaseDriver } from "@/infrastructure/database";
+import { tzStampSql } from "@/server/db/dialect";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
 // Plain SQL for rounds, rubrics, decisions and scores. The rules that used
@@ -20,7 +21,9 @@ export type RoundRow = {
   audience_weight: number;
   judge_scoring_enabled: string | null;
   audience_scoring_enabled: string | null;
-  rubric: string | null; // JSON array (JSON_ARRAYAGG … RETURNING CLOB)
+  // JSON array: text from Oracle (JSON_ARRAYAGG … RETURNING CLOB), already
+  // parsed from Postgres (json).
+  rubric: string | unknown[] | null;
 };
 
 export type DecisionRow = {
@@ -64,19 +67,19 @@ export interface CriterionWrite {
 }
 
 
-const ROUND_VALUES = {
+const roundValues = (driver: DatabaseDriver) => ({
   sortOrder: ":sortOrder",
   name: ":name",
   description: ":description",
   mode: ":roundMode",
   shortlistCount: ":shortlistCount",
-  startTime: `TO_TIMESTAMP_TZ(:startTime, ${TZ_STAMP})`,
-  endTime: `TO_TIMESTAMP_TZ(:endTime, ${TZ_STAMP})`,
+  startTime: tzStampSql(driver, "startTime"),
+  endTime: tzStampSql(driver, "endTime"),
   judgeWeight: ":judgeWeight",
   audienceWeight: ":audienceWeight",
   judgeScoringEnabled: ":judgeScoringEnabled",
   audienceScoringEnabled: ":audienceScoringEnabled",
-};
+});
 
 // MODE is a reserved word in Oracle: it can be neither an unquoted alias
 // nor, safely, a bind name.
@@ -94,11 +97,13 @@ export function createRoundsRepository(source: DbSource = standalone) {
   return {
     async listRounds(eventId: number): Promise<RoundRow[]> {
       const db = await source();
+      // Oracle caps VARCHAR2 JSON at 4000 bytes, so it asks for a CLOB.
+      const clob = db.driver === "oracle";
       const { rows } = await db.query<RoundRow>(
         `SELECT r.id, r.event_id, r.sort_order, r.name, r.description,
                 r.round_mode AS "MODE", r.start_time, r.end_time,
-                NVL(r.judge_weight, 70) AS judge_weight,
-                NVL(r.audience_weight, 30) AS audience_weight,
+                COALESCE(r.judge_weight, 70) AS judge_weight,
+                COALESCE(r.audience_weight, 30) AS audience_weight,
                 r.judge_scoring_enabled, r.audience_scoring_enabled,
                 COALESCE(
                   (SELECT JSON_ARRAYAGG(
@@ -107,10 +112,10 @@ export function createRoundsRepository(source: DbSource = standalone) {
                               'sort_order' VALUE ru.sort_order,
                               'label' VALUE ru.label,
                               'max_score' VALUE ru.max_score)
-                            ORDER BY ru.sort_order RETURNING CLOB)
+                            ORDER BY ru.sort_order${clob ? " RETURNING CLOB" : ""})
                      FROM gcode_event_round_rubrics ru
                     WHERE ru.round_id = r.id),
-                  TO_CLOB('[]')) AS rubric
+                  ${clob ? "TO_CLOB('[]')" : "'[]'"}) AS rubric
            FROM gcode_event_rounds r
           WHERE r.event_id = :eventId
           ORDER BY r.sort_order, r.id`,
@@ -124,11 +129,11 @@ export function createRoundsRepository(source: DbSource = standalone) {
     // False when the id isn't one of this event's rounds.
     async updateRound(eventId: number, id: number, r: RoundWrite): Promise<boolean> {
       const db = await source();
-      const set = Object.entries(ROUND_VALUES)
+      const set = Object.entries(roundValues(db.driver))
         .map(([key, value]) => `${COLUMN[key as keyof RoundWrite]} = ${value}`)
         .join(", ");
       const updated = await db.execute(
-        `UPDATE gcode_event_rounds SET ${set}, updated_on = SYSTIMESTAMP
+        `UPDATE gcode_event_rounds SET ${set}, updated_on = CURRENT_TIMESTAMP
           WHERE id = :id AND event_id = :eventId`,
         { ...roundBinds(r), id, eventId },
       );
@@ -137,11 +142,12 @@ export function createRoundsRepository(source: DbSource = standalone) {
 
     async insertRound(eventId: number, r: RoundWrite): Promise<number> {
       const db = await source();
-      const keys = Object.keys(ROUND_VALUES) as (keyof RoundWrite)[];
+      const values = roundValues(db.driver);
+      const keys = Object.keys(values) as (keyof RoundWrite)[];
       const out = await db.call<{ id: number }>(
         `INSERT INTO gcode_event_rounds
            (event_id, ${keys.map((k) => COLUMN[k]).join(", ")})
-         VALUES (:eventId, ${keys.map((k) => ROUND_VALUES[k]).join(", ")})
+         VALUES (:eventId, ${keys.map((k) => values[k]).join(", ")})
          RETURNING id INTO :id`,
         { ...roundBinds(r), eventId, id: { out: "number" } },
       );

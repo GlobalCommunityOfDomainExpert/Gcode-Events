@@ -127,8 +127,8 @@ export function createQuestionsRepository(source: DbSource = standalone) {
       const db = await source();
       await db.execute(
         `MERGE INTO gcode_event_adv_q_settings d
-         USING (SELECT :eventId AS event_id FROM dual) s ON (d.event_id = s.event_id)
-         WHEN MATCHED THEN UPDATE SET d.advanced_enabled = :enabled
+         USING (SELECT CAST(:eventId AS INTEGER) AS event_id) s ON (d.event_id = s.event_id)
+         WHEN MATCHED THEN UPDATE SET advanced_enabled = :enabled
          WHEN NOT MATCHED THEN INSERT (event_id, advanced_enabled)
                                VALUES (:eventId, :enabled)`,
         { eventId, enabled: enabled ? 1 : 0 },
@@ -198,7 +198,7 @@ export function createQuestionsRepository(source: DbSource = standalone) {
         `SELECT id FROM gcode_event_adv_option_settings
           WHERE event_id = :eventId AND question_id = :questionId
             AND source_option_id = :sourceOptionId
-            AND NVL(parent_adv_option_id, 0) = NVL(:parentOptionId, 0)`,
+            AND COALESCE(parent_adv_option_id, 0) = COALESCE(:parentOptionId, 0)`,
         {
           eventId: s.eventId,
           questionId: s.questionId,

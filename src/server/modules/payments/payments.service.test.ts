@@ -31,6 +31,13 @@ const order = {
   cfEnv: "PROD",
 };
 
+// The package path is the Oracle default; .env.local may say otherwise.
+beforeEach(() => {
+  vi.stubEnv("DB_DRIVER", "oracle");
+  vi.stubEnv("PAYMENTS_DRIVER", undefined);
+});
+afterEach(() => vi.unstubAllEnvs());
+
 beforeEach(() => {
   for (const n of ["createOrder", "verifyOrder", "processWebhook"])
     repo[n] = vi.fn(async () => null);
@@ -132,7 +139,6 @@ it("processWebhook hands the raw delivery to the package", async () => {
 });
 
 describe("PAYMENTS_DRIVER", () => {
-  afterEach(() => vi.unstubAllEnvs());
   const hook = { payload: "{}", signature: "s", timestamp: "1", idempotencyKey: null };
 
   it("stays on the PL/SQL package unless set to node", async () => {
@@ -142,6 +148,14 @@ describe("PAYMENTS_DRIVER", () => {
     expect(repo.createOrder).toHaveBeenCalled();
     expect(repo.processWebhook).toHaveBeenCalled();
     expect(node.createOrder).not.toHaveBeenCalled();
+  });
+
+  it("defaults to the Node path on Postgres", async () => {
+    vi.stubEnv("DB_DRIVER", "postgres");
+    node.createOrder.mockResolvedValue({ free: true, participantId: 1 });
+    await svc.createOrder(10, body, member);
+    expect(node.createOrder).toHaveBeenCalled();
+    expect(repo.createOrder).not.toHaveBeenCalled();
   });
 
   it("node sends every call to the Node path", async () => {
