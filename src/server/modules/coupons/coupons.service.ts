@@ -12,9 +12,8 @@ import type {
   ValidateCouponBody,
 } from "./coupons.schemas";
 
-// Ported from GCODE_COUPONS_API. GCODE_CASHFREE_PAYMENTS_API.create_order
-// still prices orders with the package's validate_coupon, so `check` below
-// must keep giving the same answer until payments is ported too.
+// Ported from GCODE_COUPONS_API. Paid orders are priced with `check` below
+// (cashfree.service.ts).
 
 // Why a code can't be used (the package's p_error_code values).
 export type QuoteError =

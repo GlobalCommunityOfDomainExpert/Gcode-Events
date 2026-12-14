@@ -1,5 +1,5 @@
 import "server-only";
-import { DatabaseError } from "@/infrastructure/database/errors";
+import { DatabaseError } from "@/infrastructure/database";
 import { standalone, type DbSource } from "@/server/db/transaction";
 
 // Plain SQL for live state, ratings and reactions. The rules that used to

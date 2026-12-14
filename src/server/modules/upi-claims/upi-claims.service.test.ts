@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DatabaseError } from "@/infrastructure/database/errors";
+import { DatabaseError } from "@/infrastructure/database";
 import type { SessionUser } from "@/server/auth/session";
 
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);

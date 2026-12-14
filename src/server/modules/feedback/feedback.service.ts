@@ -1,14 +1,14 @@
 import "server-only";
 import { AppError } from "@/server/http/errors";
 import type { SessionUser } from "@/server/auth/session";
-import { isOwnMediaObjectUrl } from "@/infrastructure/storage/oci-object-storage";
+import { isOwnMediaObjectUrl } from "@/infrastructure/storage/media";
 import { feedbackRepository as repo } from "./feedback.repository";
 import type { SubmitFeedbackBody } from "./feedback.schemas";
 
 export const feedbackService = {
   async submit(body: SubmitFeedbackBody, user: SessionUser): Promise<void> {
     // Only images this app put in its own bucket; never a link to elsewhere.
-    if (body.screenshotUrl && !isOwnMediaObjectUrl(body.screenshotUrl)) {
+    if (body.screenshotUrl && !(await isOwnMediaObjectUrl(body.screenshotUrl))) {
       throw AppError.badRequest("That screenshot wasn't uploaded here.");
     }
     await repo.insert({

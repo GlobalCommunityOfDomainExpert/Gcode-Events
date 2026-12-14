@@ -18,10 +18,10 @@ const storage = vi.hoisted(() => ({
 
 // Fake bucket: URLs look like https://os/b/events/o/<id>%2F<kind>.<ext>?v=1
 const BUCKET = "https://os/b/events/o/";
-vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
+vi.mock("@/infrastructure/storage/media", () => ({
   uploadEventImage: storage.uploadEventImage,
   deleteEventImage: storage.deleteEventImage,
-  eventImageExtension: (url: string | null, id: number, kind: string) => {
+  eventImageExtension: async (url: string | null, id: number, kind: string) => {
     if (!url?.startsWith(BUCKET)) return null;
     const name = decodeURIComponent(url.slice(BUCKET.length).split("?")[0]);
     const m = name.match(/^(\d+)\/(cover|card)\.(\w+)$/);

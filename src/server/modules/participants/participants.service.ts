@@ -11,7 +11,7 @@ import {
   startAudioMultipartUpload,
   uploadAudioObject,
   uploadAudioPart,
-} from "@/infrastructure/storage/oci-object-storage";
+} from "@/infrastructure/storage/media";
 import {
   toAdvancedAnswer,
   toAnswer,

@@ -7,6 +7,7 @@ import {
 } from "@/server/modules/portal/portal.schemas";
 import { webinarService } from "@/server/modules/portal/webinar.service";
 import { BASE_PATH } from "@/lib/base-path";
+import type { SessionUser } from "@/server/auth/session";
 
 // POST /api/v1/events/:id/join-link { participantId? } → 204
 // "Email me my join link". Works without an account (a guest just
@@ -24,7 +25,7 @@ export const POST = route(
         limit: 1,
         windowSec: 60,
         key: ({ req, user, body }) =>
-          `${req.nextUrl.pathname}|${user?.userId ?? `p${(body as { participantId?: number }).participantId ?? 0}`}`,
+          `${req.nextUrl.pathname}|${(user as SessionUser | null)?.userId ?? `p${(body as { participantId?: number }).participantId ?? 0}`}`,
       },
       perIp("join-link", 20, 60 * 60),
     ],

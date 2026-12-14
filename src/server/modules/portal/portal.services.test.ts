@@ -22,7 +22,7 @@ vi.mock("@/server/modules/auth/auth.repository", () => ({
 }));
 vi.mock("./portal.repository", () => ({ portalRepository: repo }));
 vi.mock("./webinar.provider", () => provider);
-vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
+vi.mock("@/infrastructure/storage/media", () => ({
   uploadRecordingObject: vi.fn(),
 }));
 

@@ -2,13 +2,14 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import {
   cashfree,
+  cashfreeConfig,
   CashfreeError,
-  currentEnv,
+  envCode,
   expiryMinutes,
   notifyUrl,
-  returnBaseUrl,
-  type CashfreeEnv,
-  type CreateOrderRequest,
+  returnUrl,
+  verifyWebhookSignature,
+  type Cashfree,
 } from "@/infrastructure/payments/cashfree";
 import type { SessionUser } from "@/server/auth/session";
 import { AppError } from "@/server/http/errors";
@@ -22,10 +23,9 @@ import type {
   PaymentVerification,
 } from "./payments.schemas";
 
-// The Node payments path (PAYMENTS_DRIVER=node): GCODE_CASHFREE_PAYMENTS_API
-// ported, with Node calling Cashfree and checking webhook signatures. Error
-// texts are the package's. It shares GCODE_PAYMENT_ORDERS_CF with the PL/SQL
-// path, so orders survive switching either way.
+// Payments: GCODE_CASHFREE_PAYMENTS_API ported to Node, which calls Cashfree
+// and checks webhook signatures. Cashfree keys come from env only. Error
+// texts are the old package's. Orders live in GCODE_PAYMENT_ORDERS_CF.
 
 const CLOSED_STATUSES = [
   "DRAFT",
@@ -54,6 +54,14 @@ export function customerId(userId: string | null, email: string): string {
   return `g${sha256Hex(email.toLowerCase()).slice(0, 32)}`;
 }
 
+// The deployment's Cashfree client (one mode, CASHFREE_ENV). Unconfigured or
+// an unknown mode is a 400 like any other gateway failure.
+async function client(): Promise<Cashfree> {
+  const cf = await gateway(async () => cashfree());
+  if (!cf) throw AppError.badRequest("Payment gateway is not configured.");
+  return cf;
+}
+
 // Gateway and config failures reach the user as the package's 400s did.
 async function gateway<T>(work: () => Promise<T>): Promise<T> {
   try {
@@ -70,7 +78,8 @@ export async function createOrder(
   body: CreatePaymentOrderBody,
   user: SessionUser | null,
 ): Promise<PaymentOrderResult> {
-  const env = await gateway(async () => currentEnv());
+  const cf = await client();
+  const env = envCode(cf.env);
   const quantity = body.quantity;
   const category = (body.category ?? "ATTENDEE").toUpperCase();
   if (!Number.isInteger(quantity) || quantity < 1)
@@ -195,38 +204,29 @@ export async function createOrder(
 
   const cfOrderId = `GC${eventId}_${randomBytes(10).toString("hex")}`;
   const expiresOn = new Date(Date.now() + expiryMinutes() * 60_000);
-  const returnBase = returnBaseUrl(env);
-  const notify = notifyUrl();
-  const meta = {
-    // {order_id} is filled in by Cashfree on the redirect.
-    ...(returnBase && {
-      return_url: `${returnBase.replace(/\/+$/, "")}/events/${eventId}/register?cf_order_id={order_id}`,
+  const created = await gateway(() =>
+    cf.createOrder({
+      orderId: cfOrderId,
+      amountMinor: paise(amount),
+      customer: {
+        id: customerId(userId, email),
+        // Left out by the client when shorter than Cashfree's 3 characters.
+        name: fullName,
+        email: email.slice(0, 100),
+        phone,
+      },
+      returnUrl: returnUrl(eventId),
+      notifyUrl: notifyUrl(),
+      expiresAt: expiresOn,
+      note: `GCODE event ${eventId}`.slice(0, 200),
     }),
-    ...(notify && { notify_url: notify }),
-  };
-  const request: CreateOrderRequest = {
-    order_id: cfOrderId,
-    order_amount: amount,
-    order_currency: "INR",
-    order_expiry_time: `${expiresOn.toISOString().slice(0, 19)}+00:00`,
-    order_note: `GCODE event ${eventId}`.slice(0, 200),
-    customer_details: {
-      customer_id: customerId(userId, email),
-      ...(fullName && fullName.length >= 3 && { customer_name: fullName.slice(0, 100) }),
-      customer_email: email.slice(0, 100),
-      customer_phone: phone,
-    },
-    ...(Object.keys(meta).length > 0 && { order_meta: meta }),
-  };
-  const created = await gateway(() => cashfree.createOrder(env, request));
-  if (!created.payment_session_id)
-    throw AppError.badRequest("Cashfree order creation returned no payment session.");
+  );
 
   // Written only once Cashfree has accepted the order.
   await repo.insertOrder({
     eventId,
     cfOrderId,
-    paymentSessionId: created.payment_session_id,
+    paymentSessionId: created.paymentSessionId,
     userId,
     quantity,
     originalPaise: paise(originalAmount),
@@ -242,7 +242,7 @@ export async function createOrder(
   return {
     free: false,
     orderId: cfOrderId,
-    paymentSessionId: created.payment_session_id,
+    paymentSessionId: created.paymentSessionId,
     amount,
     currency: "INR",
     env: env === "TEST" ? "test" : "prod",
@@ -324,36 +324,33 @@ export async function verifyOrder(cfOrderId: string): Promise<PaymentVerificatio
   if (row.status === "PAID" || row.status === "PAID_UNREGISTERED")
     return { status: row.status, participantId: row.participant_id };
 
-  // Always checked with the keys of the environment it was created in.
-  const env: CashfreeEnv = row.cf_env === "PROD" ? "PROD" : "TEST";
-  const order = await gateway(() => cashfree.getOrder(env, cfOrderId));
+  // One mode per deployment: an order made in the other mode can't be
+  // checked with these keys.
+  const cf = await client();
+  if (row.cf_env !== envCode(cf.env))
+    throw AppError.badRequest(
+      `This order was made in Cashfree ${row.cf_env === "PROD" ? "production" : "sandbox"} mode; this server runs in ${cf.env} mode.`,
+    );
+  const outcome = await gateway(() => cf.orderOutcome(cfOrderId));
 
-  if (order.order_status === "PAID") {
-    if (order.order_amount === undefined || paise(order.order_amount) !== row.amount) {
+  if (outcome.status === "PAID") {
+    if (outcome.amountMinor !== row.amount) {
       await repo.markUnregistered(
         cfOrderId,
-        `AMOUNT_MISMATCH: expected ${row.amount / 100} INR, Cashfree reports ${order.order_amount ?? "nothing"} INR`,
+        `AMOUNT_MISMATCH: expected ${row.amount / 100} INR, Cashfree reports ${outcome.amountMinor === null ? "nothing" : `${outcome.amountMinor / 100}`} INR`,
       );
       return { status: "PAID_UNREGISTERED", participantId: null };
     }
-    // Best effort: the successful payment's id, for reconciliation.
-    let paymentId: string | null = null;
-    try {
-      const payments = await cashfree.getPayments(env, cfOrderId);
-      const ok = payments.find((p) => p.payment_status === "SUCCESS");
-      paymentId = ok?.cf_payment_id === undefined ? null : String(ok.cf_payment_id);
-    } catch {
-      paymentId = null;
-    }
-    return finalizeOrder(cfOrderId, paymentId);
+    return finalizeOrder(cfOrderId, outcome.paymentId || null);
   }
 
-  if (["EXPIRED", "TERMINATED", "TERMINATION_REQUESTED"].includes(order.order_status ?? "")) {
+  // Expired or terminated: can no longer be paid.
+  if (outcome.status === "EXPIRED") {
     await repo.markExpired(cfOrderId);
     return { status: "FAILED", participantId: null };
   }
-  // ACTIVE: a failed attempt can be retried on the same order until it
-  // expires, so this is PENDING, not FAILED.
+  // Still open (FAILED only means the last attempt failed): it can be retried
+  // on the same order until it expires, so this is PENDING.
   return { status: "PENDING", participantId: null };
 }
 
@@ -388,7 +385,14 @@ export async function processWebhook(input: {
     await log({ note: "Missing signature/timestamp header" });
     return "REJECTED";
   }
-  if (!cashfree.webhookSigner(input.payload, input.signature, input.timestamp)) {
+  const secret = (() => {
+    try {
+      return cashfreeConfig()?.secretKey ?? "";
+    } catch {
+      return ""; // unknown CASHFREE_ENV: nothing can verify
+    }
+  })();
+  if (!verifyWebhookSignature(input.payload, input.signature, input.timestamp, secret)) {
     await log({ note: "Signature mismatch" });
     return "REJECTED";
   }

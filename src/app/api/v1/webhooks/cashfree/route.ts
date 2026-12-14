@@ -3,14 +3,14 @@ import { paymentsService } from "@/server/modules/payments/payments.service";
 
 // POST /api/v1/webhooks/cashfree — Cashfree's server-to-server payment
 // notification. A safety net for buyers who close the tab before the
-// browser verifies; the package re-reads the order from Cashfree rather
+// browser verifies; the service re-reads the order from Cashfree rather
 // than trusting the payload.
 //
 // Not wrapped in route(): the body must reach the signature check byte for
 // byte, and Cashfree only cares about the status code — 2xx done, 401
 // rejected (bad signature), 5xx retry later.
 
-// GCODE_CASHFREE_PAYMENTS_API rejects payloads larger than this anyway.
+// Real deliveries are a few KB; anything larger is refused unread.
 const MAX_BYTES = 64 * 1024;
 
 export async function POST(req: NextRequest): Promise<Response> {

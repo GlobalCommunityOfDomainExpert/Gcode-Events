@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { route } from "@/server/http/handler";
 import { AppError } from "@/server/http/errors";
-import { uploadImageObject } from "@/infrastructure/storage/oci-object-storage";
+import { uploadImageObject } from "@/infrastructure/storage/media";
 import { sniffImage } from "@/lib/uploads/image-type";
 import { isAdmin } from "@/server/auth/session";
 import { portalRepository } from "@/server/modules/portal/portal.repository";

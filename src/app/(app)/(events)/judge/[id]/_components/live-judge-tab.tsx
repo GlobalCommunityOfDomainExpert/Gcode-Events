@@ -63,8 +63,21 @@ export function LiveJudgeTab({ event, attendees, liveRound }: LiveJudgeTabProps)
     }
   }
 
+  // Same load as refreshScores, with state set only from the promise (and not
+  // after the round changed again).
   useEffect(() => {
-    void refreshScores();
+    if (!round) return;
+    let cancelled = false;
+    listRoundScores(event.id, round.id)
+      .then((items) => {
+        if (!cancelled) setScores(items.map(adaptRoundScore));
+      })
+      .catch(() => {
+        // best-effort — fields just show blank if this fails
+      });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id, round?.id, live?.participantId]);
 

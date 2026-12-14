@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 vi.mock("server-only", () => ({}));
 const { insert } = vi.hoisted(() => ({ insert: vi.fn() }));
 vi.mock("./feedback.repository", () => ({ feedbackRepository: { insert } }));
-vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
+vi.mock("@/infrastructure/storage/media", () => ({
   isOwnMediaObjectUrl: (url: string) => url.startsWith("https://own/"),
 }));
 

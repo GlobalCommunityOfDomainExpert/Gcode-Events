@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   isOwnAudioObjectUrl,
   normalizeAudioContentType,
-} from "@/infrastructure/storage/oci-object-storage";
+} from "@/infrastructure/storage/media";
 
 // Re-serves an already-uploaded audio submission with a normalized
 // Content-Type — the bucket's stored value can be a non-standard MIME type
@@ -14,7 +14,7 @@ import {
 // those. Forwards Range so seeking still works.
 export async function GET(request: NextRequest) {
   const url = request.nextUrl.searchParams.get("url");
-  if (!url || !isOwnAudioObjectUrl(url)) {
+  if (!url || !(await isOwnAudioObjectUrl(url))) {
     return NextResponse.json({ error: "Invalid audio URL" }, { status: 400 });
   }
 

@@ -30,6 +30,9 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           include: ["src/**/*.test.ts"],
+          // The shared @globalcommunityofdomainexpert/* packages import
+          // server-only too: bundle them so the alias above applies.
+          server: { deps: { inline: [/@globalcommunityofdomainexpert\//] } },
         },
       },
       {
