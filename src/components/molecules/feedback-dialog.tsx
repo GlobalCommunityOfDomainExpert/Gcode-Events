@@ -139,7 +139,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
 
   if (done) {
     return (
-      <Modal open={open} onClose={close}>
+      <Modal open={open} onClose={close} size="wide">
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <Icon icon={CheckCircle2} className="text-success h-12 w-12" />
           <h3 className="text-large text-text-primary font-semibold">
@@ -158,7 +158,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
 
   if (!type) {
     return (
-      <Modal open={open} onClose={close} title="Help us improve gCode">
+      <Modal open={open} onClose={close} size="wide" title="Help us improve gCode">
         <p className="text-small text-text-secondary mb-3">
           Choose what you’d like to share:
         </p>
@@ -192,6 +192,7 @@ export function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
     <Modal
       open={open}
       onClose={close}
+      size="wide"
       title={FORM_TITLE[type]}
       footer={
         <>

@@ -12,8 +12,8 @@ export interface ModalProps {
   title?: string;
   children: ReactNode;
   footer?: ReactNode;
-  /** "md" (default) keeps the current max-w-md sizing; "lg" widens to max-w-3xl for denser content. */
-  size?: "md" | "lg";
+  /** "md" (default) keeps the current max-w-md sizing; "wide" is max-w-xl for forms; "lg" widens to max-w-3xl for denser content. */
+  size?: "md" | "wide" | "lg";
   /** Overrides the default "px-6 py-4 max-h-[70vh] overflow-y-auto" body classes — pass e.g. "p-0" for content that manages its own spacing/height (the 70vh scroll cap goes away too, so only do this when the content's height is already bounded). */
   bodyClassName?: string;
 }
@@ -59,7 +59,7 @@ export function Modal({
           aria-labelledby={title ? "modal-title" : undefined}
           onClick={(event) => event.stopPropagation()}
           className={`bg-surface-light relative w-full rounded-md shadow-lg ${
-            size === "lg" ? "max-w-3xl" : "max-w-md"
+            size === "lg" ? "max-w-3xl" : size === "wide" ? "max-w-xl" : "max-w-md"
           }`}
         >
           {title ? (

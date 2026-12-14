@@ -11,6 +11,7 @@ import {
   CalendarPlus,
   LayoutDashboard,
   LayoutGrid,
+  MessageSquarePlus,
   MonitorPlay,
   PencilLine,
   Receipt,
@@ -22,6 +23,7 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { Icon } from "@/components/atoms";
 import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
 import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
@@ -321,6 +323,14 @@ export function EventsShell({ session, children }: EventsShellProps) {
       }
     >
       <div className={transparent ? "" : "mt-10"}>{children}</div>
+      <button
+        type="button"
+        onClick={() => setFeedbackOpen(true)}
+        className="bg-surface-light text-small text-text-primary border-border-light hover:bg-bg-light focus-visible:ring-primary fixed bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border px-4 py-2 font-medium shadow-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <Icon icon={MessageSquarePlus} size="sm" className="text-secondary" />
+        Send feedback
+      </button>
       <FeedbackDialog
         open={feedbackOpen}
         onClose={() => setFeedbackOpen(false)}
