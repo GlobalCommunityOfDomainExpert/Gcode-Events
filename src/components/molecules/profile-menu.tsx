@@ -39,7 +39,7 @@ interface ProfileMenuActionsProps {
   onSelect: () => void;
 }
 
-/** The two dropdown actions — identical for both variants, only the wrapper's position differs. */
+/** The dropdown actions (View Profile only when `onViewProfile` is given) — identical for both variants, only the wrapper's position differs. */
 function ProfileMenuActions({
   onViewProfile,
   onLogout,
@@ -47,18 +47,20 @@ function ProfileMenuActions({
 }: ProfileMenuActionsProps) {
   return (
     <>
-      <button
-        type="button"
-        role="menuitem"
-        onClick={() => {
-          onViewProfile?.();
-          onSelect();
-        }}
-        className={`${menuItemClass} text-text-primary hover:bg-bg-light`}
-      >
-        <Icon icon={User} size="sm" />
-        View Profile
-      </button>
+      {onViewProfile && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onViewProfile();
+            onSelect();
+          }}
+          className={`${menuItemClass} text-text-primary hover:bg-bg-light`}
+        >
+          <Icon icon={User} size="sm" />
+          View Profile
+        </button>
+      )}
       <button
         type="button"
         role="menuitem"

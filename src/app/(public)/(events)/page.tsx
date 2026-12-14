@@ -36,7 +36,6 @@ import {
   priceTone,
 } from "@/lib/event";
 import { AttentionIsland } from "@/components/molecules/attention-island";
-import { ProfileNudge } from "@/components/molecules/profile-nudge";
 import { useEvent } from "@/hooks/use-event";
 import { useEvents } from "@/hooks/use-events";
 import { useLookup } from "@/hooks/use-lookup";
@@ -547,7 +546,6 @@ export default function EventsPage() {
         {/* Reminders for signed-in users; hidden when there are none. */}
         <div className="mt-10 space-y-3 empty:hidden">
           <AttentionIsland />
-          <ProfileNudge />
         </div>
 
         {/* --------------------------------------------------------- filters

@@ -17,7 +17,6 @@ import {
 } from "@/lib/event";
 import { useMyTickets } from "@/hooks/use-my-tickets";
 import { AttentionIsland } from "@/components/molecules/attention-island";
-import { ProfileNudge } from "@/components/molecules/profile-nudge";
 
 const tabItems = [
   { value: "upcoming", label: "Upcoming" },
@@ -73,8 +72,6 @@ export default function MyEventsPage() {
           Registered events, history &amp; purchases
         </p>
       </div>
-
-      <ProfileNudge />
 
       <AttentionIsland />
 

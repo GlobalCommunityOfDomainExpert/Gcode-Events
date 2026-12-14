@@ -26,7 +26,6 @@ import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
 import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
 import { ProfileMenu, ProfileMenuUser } from "@/components/molecules";
-import { MY_PROFILE_URL } from "@/lib/base-path";
 import { isAdmin, Session } from "@/lib/auth/session";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
@@ -289,7 +288,6 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="navbar"
                 user={user}
-                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
                 onLogout={handleLogout}
               />
             </div>
@@ -308,7 +306,6 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="sidebar"
                 user={user}
-                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
                 onLogout={handleLogout}
               />
             </div>
