@@ -1,12 +1,16 @@
 import { ApiError, v1Request } from "./client";
 
-export type ImageUploadKind = "gallery" | "logo";
+export type ImageUploadKind = "gallery" | "logo" | "feedback";
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 
 // Longest edge after downscaling. Keeps every upload well under the
 // serverless body limit; logos stay small and keep their transparency.
-const MAX_EDGE: Record<ImageUploadKind, number> = { gallery: 1600, logo: 400 };
+const MAX_EDGE: Record<ImageUploadKind, number> = {
+  gallery: 1600,
+  logo: 400,
+  feedback: 1600,
+};
 
 async function decode(file: File): Promise<ImageBitmap> {
   return createImageBitmap(file);

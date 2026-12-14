@@ -17,6 +17,7 @@ export * from "./event-badge-row";
 export * from "./event-card";
 export * from "./expert-card";
 export * from "./external-link-row";
+export * from "./feedback-dialog";
 export * from "./form-field";
 export * from "./form-section-heading";
 export * from "./media-upload-fields";

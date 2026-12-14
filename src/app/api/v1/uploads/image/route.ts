@@ -10,18 +10,24 @@ import { portalRepository } from "@/server/modules/portal/portal.repository";
 // first (lib/api/uploads.ts), so real uploads are far below this.
 const MAX_BYTES = 4 * 1024 * 1024;
 
-const FOLDERS = { gallery: "gallery", logo: "partner-logos" } as const;
+const FOLDERS = {
+  gallery: "gallery",
+  logo: "partner-logos",
+  feedback: "feedback",
+} as const;
 
-const querySchema = z.object({ kind: z.enum(["gallery", "logo"]) });
+const querySchema = z.object({ kind: z.enum(["gallery", "logo", "feedback"]) });
 
-// POST /api/v1/uploads/image?kind=gallery|logo — raw image bytes as the
-// body. Organizer gallery photos and partner logos go to OCI Object Storage.
+// POST /api/v1/uploads/image?kind=gallery|logo|feedback — raw image bytes as
+// the body. Organizer gallery photos and partner logos (organizers only) and
+// bug-report screenshots (any signed-in user) go to OCI Object Storage.
 // → { data: { url } }
 export const POST = route(
   { query: querySchema },
   async ({ query, req, user }) => {
     // No event yet to check against, so: admins and event organizers.
     if (
+      query.kind !== "feedback" &&
       !isAdmin(user) &&
       (await portalRepository.managedEventIds(user.userId)).length === 0
     )

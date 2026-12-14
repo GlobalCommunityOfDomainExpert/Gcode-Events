@@ -1,7 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ChevronDown, ChevronRight, LogOut, User } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  MessageSquarePlus,
+  User,
+} from "lucide-react";
 import { Avatar, Icon } from "@/components/atoms";
 import { useClickOutside } from "@/hooks/use-click-outside";
 
@@ -15,6 +21,8 @@ export interface ProfileMenuUser {
 export interface ProfileMenuProps {
   user: ProfileMenuUser;
   onViewProfile?: () => void;
+  /** Opens the feedback dialog; the "Send feedback" item only shows when given. */
+  onFeedback?: () => void;
   onLogout?: () => void;
   /**
    * "sidebar": full-width row anchored at the bottom of the desktop Sidebar (and the
@@ -35,6 +43,7 @@ const menuItemClass =
 
 interface ProfileMenuActionsProps {
   onViewProfile?: () => void;
+  onFeedback?: () => void;
   onLogout?: () => void;
   onSelect: () => void;
 }
@@ -42,6 +51,7 @@ interface ProfileMenuActionsProps {
 /** The dropdown actions (View Profile only when `onViewProfile` is given) — identical for both variants, only the wrapper's position differs. */
 function ProfileMenuActions({
   onViewProfile,
+  onFeedback,
   onLogout,
   onSelect,
 }: ProfileMenuActionsProps) {
@@ -59,6 +69,20 @@ function ProfileMenuActions({
         >
           <Icon icon={User} size="sm" />
           View Profile
+        </button>
+      )}
+      {onFeedback && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onFeedback();
+            onSelect();
+          }}
+          className={`${menuItemClass} text-text-primary hover:bg-bg-light`}
+        >
+          <Icon icon={MessageSquarePlus} size="sm" />
+          Send feedback
         </button>
       )}
       <button
@@ -150,6 +174,7 @@ function SidebarTrigger({ user, open, onToggle }: TriggerProps) {
 export function ProfileMenu({
   user,
   onViewProfile,
+  onFeedback,
   onLogout,
   variant = "sidebar",
 }: ProfileMenuProps) {
@@ -169,6 +194,7 @@ export function ProfileMenu({
         >
           <ProfileMenuActions
             onViewProfile={onViewProfile}
+            onFeedback={onFeedback}
             onLogout={onLogout}
             onSelect={() => setOpen(false)}
           />

@@ -161,6 +161,13 @@ export async function uploadAudioObject(
   return `${objectHost()}/n/${namespaceName}/b/${bucketName}/o/${encodeURIComponent(objectName)}`;
 }
 
+// True only for an object in our own media bucket, so a stored screenshot
+// link can't point anywhere else.
+export function isOwnMediaObjectUrl(url: string): boolean {
+  const prefix = `${objectHost()}/n/${requiredEnv("OCI_NAMESPACE")}/b/${requiredEnv("OCI_MEDIA_BUCKET_NAME")}/o/`;
+  return url.startsWith(prefix);
+}
+
 // Organizer images (gallery photos, partner logos). Random object names, so
 // nothing is overwritten or guessable; same public-bucket URL model as audio.
 export async function uploadImageObject(
