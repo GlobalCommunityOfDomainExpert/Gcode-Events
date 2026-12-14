@@ -4,7 +4,7 @@ import { joinLinkEmail } from "@/server/email/join-link";
 import { AppError } from "@/server/http/errors";
 import { getAuthRepository } from "@/server/modules/auth/auth.repository";
 import { closesAtMs, webinarState } from "@/lib/webinar";
-import { uploadRecordingObject } from "@/infrastructure/storage/oci-object-storage";
+import { uploadRecordingObject } from "@/infrastructure/storage/media";
 import { readJoinToken, replayUrl, signJoinToken } from "./portal.tokens";
 import { getEvent, isManager, requireManager, utcMs } from "./portal.access";
 import {

@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/server/auth/session";
 
 const repo = vi.hoisted(() => ({}) as Record<string, ReturnType<typeof vi.fn>>);
+// The deployment's Cashfree client, and the webhook check.
 const gateway = vi.hoisted(() => ({
+  env: "production" as "production" | "sandbox",
   createOrder: vi.fn(),
-  getOrder: vi.fn(),
-  getPayments: vi.fn(),
-  webhookSigner: vi.fn(),
+  orderOutcome: vi.fn(),
 }));
+const signature = vi.hoisted(() => ({ ok: vi.fn() }));
 const registration = vi.hoisted(() => ({ createRegistration: vi.fn() }));
 const coupons = vi.hoisted(() => ({ checkCoupon: vi.fn() }));
 
@@ -16,7 +17,12 @@ vi.mock("@/server/modules/participants/registration", () => registration);
 vi.mock("@/server/modules/coupons/coupons.service", () => coupons);
 vi.mock("@/infrastructure/payments/cashfree", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/infrastructure/payments/cashfree")>();
-  return { ...real, cashfree: gateway };
+  return {
+    ...real,
+    cashfree: () => gateway,
+    cashfreeConfig: () => ({ secretKey: "secret" }),
+    verifyWebhookSignature: signature.ok,
+  };
 });
 
 const svc = await import("./cashfree.service");
@@ -61,7 +67,7 @@ const orderRow = (over = {}) => ({
 
 beforeEach(() => {
   vi.stubEnv("CASHFREE_ENV", "production");
-  vi.stubEnv("CASHFREE_PROD_RETURN_BASE_URL", "https://events.gcode.in/");
+  vi.stubEnv("CASHFREE_RETURN_BASE_URL", "https://events.gcode.in/");
   vi.stubEnv("CASHFREE_NOTIFY_URL", "https://events.gcode.in/api/v1/webhooks/cashfree");
   for (const n of [
     "account",
@@ -86,8 +92,13 @@ beforeEach(() => {
   repo.emailIsKnown.mockResolvedValue(true);
   repo.taken.mockResolvedValue({ booked: 0, held: 0 });
   repo.recordRedemption.mockResolvedValue(true);
-  for (const fn of Object.values(gateway)) fn.mockReset();
-  gateway.createOrder.mockResolvedValue({ payment_session_id: "session_1" });
+  gateway.env = "production";
+  gateway.createOrder.mockReset().mockImplementation(async (o: { orderId: string }) => ({
+    orderId: o.orderId,
+    paymentSessionId: "session_1",
+  }));
+  gateway.orderOutcome.mockReset();
+  signature.ok.mockReset();
   registration.createRegistration.mockReset().mockResolvedValue(900);
   coupons.checkCoupon.mockReset();
 });
@@ -102,29 +113,20 @@ describe("createOrder", () => {
       currency: "INR",
       env: "prod",
     });
-    const [env, request] = gateway.createOrder.mock.calls[0];
-    expect(env).toBe("PROD");
+    const [request] = gateway.createOrder.mock.calls[0];
     expect(request).toMatchObject({
-      order_amount: 999,
-      order_currency: "INR",
-      order_note: "GCODE event 10",
-      customer_details: {
-        customer_id: "u7",
-        customer_email: "bo@x.com",
-        customer_phone: "9876543210",
-      },
-      order_meta: {
-        return_url: "https://events.gcode.in/events/10/register?cf_order_id={order_id}",
-        notify_url: "https://events.gcode.in/api/v1/webhooks/cashfree",
-      },
+      amountMinor: 99900,
+      note: "GCODE event 10",
+      // The client leaves "Bo" out: too short for Cashfree's customer_name.
+      customer: { id: "u7", name: "Bo", email: "bo@x.com", phone: "9876543210" },
+      returnUrl: "https://events.gcode.in/events/10/register?cf_order_id={order_id}",
+      notifyUrl: "https://events.gcode.in/api/v1/webhooks/cashfree",
     });
-    expect(request.order_id).toMatch(/^GC10_[0-9a-f]{20}$/);
-    expect(request.order_expiry_time).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$/);
-    // "Bo" is too short for Cashfree's customer_name.
-    expect(request.customer_details).not.toHaveProperty("customer_name");
+    expect(request.orderId).toMatch(/^GC10_[0-9a-f]{20}$/);
+    expect(request.expiresAt).toBeInstanceOf(Date);
     expect(repo.insertOrder).toHaveBeenCalledWith(
       expect.objectContaining({
-        cfOrderId: request.order_id,
+        cfOrderId: request.orderId,
         userId: "7",
         originalPaise: 99900,
         amountPaise: 99900,
@@ -189,9 +191,9 @@ describe("createOrder", () => {
 
   it("gives guests a hashed customer id", async () => {
     await svc.createOrder(10, { ...body, email: "G@x.com", fullName: "Gee Gee" }, null);
-    const request = gateway.createOrder.mock.calls[0][1];
-    expect(request.customer_details.customer_id).toMatch(/^g[0-9a-f]{32}$/);
-    expect(request.customer_details.customer_name).toBe("Gee Gee");
+    const request = gateway.createOrder.mock.calls[0][0];
+    expect(request.customer.id).toMatch(/^g[0-9a-f]{32}$/);
+    expect(request.customer.name).toBe("Gee Gee");
   });
 
   it("needs a 10-digit phone", async () => {
@@ -206,7 +208,7 @@ describe("createOrder", () => {
     expect(coupons.checkCoupon).toHaveBeenCalledWith(
       expect.objectContaining({ code: "SAVE", email: "bo@x.com", quantity: 2 }),
     );
-    expect(gateway.createOrder.mock.calls[0][1].order_amount).toBe(899.56);
+    expect(gateway.createOrder.mock.calls[0][0].amountMinor).toBe(89956);
     expect(repo.insertOrder).toHaveBeenCalledWith(
       expect.objectContaining({ couponId: 3, amountPaise: 89956, originalPaise: 99900 }),
     );
@@ -238,10 +240,10 @@ describe("createOrder", () => {
 
   it("surfaces a Cashfree failure as a 400 and records nothing", async () => {
     const { CashfreeError } = await import("@/infrastructure/payments/cashfree");
-    gateway.createOrder.mockRejectedValue(new CashfreeError("Cashfree POST /orders failed (HTTP 401): bad key"));
+    gateway.createOrder.mockRejectedValue(new CashfreeError("api", "authentication Failed", 401));
     await expect(svc.createOrder(10, body, member)).rejects.toMatchObject({
       code: "BAD_REQUEST",
-      message: "Cashfree POST /orders failed (HTTP 401): bad key",
+      message: "authentication Failed",
     });
     expect(repo.insertOrder).not.toHaveBeenCalled();
   });
@@ -333,29 +335,31 @@ describe("verifyOrder", () => {
   it("answers settled orders without asking Cashfree", async () => {
     repo.order.mockResolvedValue(orderRow({ status: "PAID", participant_id: 900 }));
     await expect(svc.verifyOrder("GC10_abc")).resolves.toEqual({ status: "PAID", participantId: 900 });
-    expect(gateway.getOrder).not.toHaveBeenCalled();
+    expect(gateway.orderOutcome).not.toHaveBeenCalled();
   });
 
   it("finalizes a paid order with the successful payment's id", async () => {
-    gateway.getOrder.mockResolvedValue({ order_status: "PAID", order_amount: 999 });
-    gateway.getPayments.mockResolvedValue([
-      { payment_status: "FAILED", cf_payment_id: 1 },
-      { payment_status: "SUCCESS", cf_payment_id: 2 },
-    ]);
+    gateway.orderOutcome.mockResolvedValue({ status: "PAID", paymentId: "2", amountMinor: 99900 });
     await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "PAID" });
-    expect(gateway.getOrder).toHaveBeenCalledWith("PROD", "GC10_abc");
+    expect(gateway.orderOutcome).toHaveBeenCalledWith("GC10_abc");
     expect(repo.claim).toHaveBeenCalledWith("GC10_abc", "2");
   });
 
-  it("uses the keys of the environment the order was made in", async () => {
+  it("refuses an order made in the other mode", async () => {
     repo.order.mockResolvedValue(orderRow({ cf_env: "TEST" }));
-    gateway.getOrder.mockResolvedValue({ order_status: "ACTIVE" });
-    await svc.verifyOrder("GC10_abc");
-    expect(gateway.getOrder).toHaveBeenCalledWith("TEST", "GC10_abc");
+    await expect(svc.verifyOrder("GC10_abc")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(gateway.orderOutcome).not.toHaveBeenCalled();
+  });
+
+  it("checks a sandbox order on a sandbox deployment", async () => {
+    gateway.env = "sandbox";
+    repo.order.mockResolvedValue(orderRow({ cf_env: "TEST" }));
+    gateway.orderOutcome.mockResolvedValue({ status: "PENDING", paymentId: null, amountMinor: null });
+    await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "PENDING" });
   });
 
   it("flags a paid amount that doesn't match", async () => {
-    gateway.getOrder.mockResolvedValue({ order_status: "PAID", order_amount: 1 });
+    gateway.orderOutcome.mockResolvedValue({ status: "PAID", paymentId: "2", amountMinor: 100 });
     await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "PAID_UNREGISTERED" });
     expect(repo.markUnregistered).toHaveBeenCalledWith(
       "GC10_abc",
@@ -364,11 +368,13 @@ describe("verifyOrder", () => {
     expect(registration.createRegistration).not.toHaveBeenCalled();
   });
 
-  it("expires a terminated order, and keeps an active one pending", async () => {
-    gateway.getOrder.mockResolvedValue({ order_status: "EXPIRED" });
+  it("expires an expired or terminated order; keeps an open one pending, even after a failed attempt", async () => {
+    gateway.orderOutcome.mockResolvedValue({ status: "EXPIRED", paymentId: null, amountMinor: null });
     await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "FAILED" });
     expect(repo.markExpired).toHaveBeenCalledWith("GC10_abc");
-    gateway.getOrder.mockResolvedValue({ order_status: "ACTIVE" });
+    gateway.orderOutcome.mockResolvedValue({ status: "FAILED", paymentId: "1", amountMinor: 99900 });
+    await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "PENDING" });
+    gateway.orderOutcome.mockResolvedValue({ status: "PENDING", paymentId: null, amountMinor: null });
     await expect(svc.verifyOrder("GC10_abc")).resolves.toMatchObject({ status: "PENDING" });
   });
 
@@ -393,27 +399,28 @@ describe("processWebhook", () => {
     expect(repo.logWebhook).toHaveBeenLastCalledWith(
       expect.objectContaining({ note: "Missing signature/timestamp header", signatureOk: false }),
     );
-    gateway.webhookSigner.mockReturnValue(null);
+    signature.ok.mockReturnValue(false);
     await expect(svc.processWebhook(delivery)).resolves.toBe("REJECTED");
+    expect(signature.ok).toHaveBeenCalledWith(delivery.payload, "sig", "1700", "secret");
     expect(repo.logWebhook).toHaveBeenLastCalledWith(
       expect.objectContaining({ note: "Signature mismatch", idempotencyKey: "idem-1" }),
     );
   });
 
   it("acknowledges an unknown order without acting on it", async () => {
-    gateway.webhookSigner.mockReturnValue("PROD");
+    signature.ok.mockReturnValue(true);
     repo.order.mockResolvedValue(null);
     await expect(svc.processWebhook(delivery)).resolves.toBe("OK");
     expect(repo.logWebhook).toHaveBeenLastCalledWith(
       expect.objectContaining({ orderId: "GC10_abc", note: "Unknown order id - ignored", signatureOk: true }),
     );
-    expect(gateway.getOrder).not.toHaveBeenCalled();
+    expect(gateway.orderOutcome).not.toHaveBeenCalled();
   });
 
   it("re-verifies a known order with Cashfree rather than trusting the payload", async () => {
-    gateway.webhookSigner.mockReturnValue("PROD");
+    signature.ok.mockReturnValue(true);
     repo.order.mockResolvedValue(orderRow());
-    gateway.getOrder.mockResolvedValue({ order_status: "ACTIVE" });
+    gateway.orderOutcome.mockResolvedValue({ status: "PENDING", paymentId: null, amountMinor: null });
     await expect(svc.processWebhook(delivery)).resolves.toBe("OK");
     expect(repo.logWebhook).toHaveBeenLastCalledWith(
       expect.objectContaining({ processed: true, note: "status=PENDING", type: "PAYMENT_SUCCESS_WEBHOOK" }),
@@ -421,9 +428,9 @@ describe("processWebhook", () => {
   });
 
   it("throws (so Cashfree retries) when verifying fails", async () => {
-    gateway.webhookSigner.mockReturnValue("PROD");
+    signature.ok.mockReturnValue(true);
     repo.order.mockResolvedValue(orderRow());
-    gateway.getOrder.mockRejectedValue(new Error("network"));
+    gateway.orderOutcome.mockRejectedValue(new Error("network"));
     await expect(svc.processWebhook(delivery)).rejects.toThrow("network");
     expect(repo.logWebhook).toHaveBeenLastCalledWith(
       expect.objectContaining({ processed: false, note: "network" }),

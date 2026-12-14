@@ -39,7 +39,7 @@ import {
   eventImageExtension,
   uploadEventImage,
   type EventImageKind,
-} from "@/infrastructure/storage/oci-object-storage";
+} from "@/infrastructure/storage/media";
 
 // Organizer writes. Saving an event used to be ~10 separate browser calls
 // (row, links, media, timeline, questions, re-read questions,
@@ -209,7 +209,7 @@ async function uploadEventImageFor(
     ? events.setCoverImageUrl(id, url)
     : events.setCardImageUrl(id, url));
 
-  const oldExt = eventImageExtension(
+  const oldExt = await eventImageExtension(
     kind === "cover" ? previous.cover_image_url : previous.card_image_url,
     id,
     kind,

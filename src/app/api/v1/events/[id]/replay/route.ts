@@ -1,6 +1,6 @@
 import { route } from "@/server/http/handler";
 import { AppError } from "@/server/http/errors";
-import { getRecordingObject } from "@/infrastructure/storage/oci-object-storage";
+import { getRecordingObject } from "@/infrastructure/storage/media";
 import { checkReplaySig } from "@/server/modules/portal/portal.tokens";
 import {
   portalEventParamsSchema,

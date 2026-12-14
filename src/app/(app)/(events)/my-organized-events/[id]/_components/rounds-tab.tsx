@@ -148,9 +148,19 @@ export function RoundsTab({
     }
   }
 
+  // First load: the same requests as refreshDecisions/refreshScores, with
+  // state set only from the promises.
   useEffect(() => {
-    void refreshDecisions();
-    void refreshScores();
+    listRoundDecisions(event.id)
+      .then((items) => setDecisions(items.map(adaptRoundDecision)))
+      .catch(() => {
+        // best-effort — badges just won't show if this fails
+      });
+    listRoundScores(event.id)
+      .then((items) => setScores(items.map(adaptRoundScore)))
+      .catch(() => {
+        // best-effort — score cells just show blank if this fails
+      });
     void (async () => {
       const items = await listEventPanelists(event.id).catch(() => []);
       const accepted = items
@@ -169,7 +179,6 @@ export function RoundsTab({
       setPanelists(deduped);
       setExpectedJudgeIds(deduped.map((p) => p.userId as string));
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
   useEffect(() => {

@@ -14,9 +14,7 @@ import {
 // Ported from GCODE_EVENT_PARTICIPANTS_API.create_participant and
 // submit_audio; error texts are the package's. Every way into a
 // registration (free sign-up, a confirmed UPI claim, a coupon that covers
-// the price, a paid order on the Node payments path) goes through
-// createRegistration. The PL/SQL payments path still registers inside
-// GCODE_CASHFREE_PAYMENTS_API.
+// the price, a paid order) goes through createRegistration.
 
 export interface RegistrationInput {
   eventId: number;

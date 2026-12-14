@@ -19,8 +19,8 @@ No `"test"` script exists — see [Testing](#testing) below.
 ## Key dependencies
 
 - **Framework**: `next` 16.2.9, `react`/`react-dom` 19.2.4
-- **UI/state**: `lucide-react` (icons), `@react-oauth/google`, `qrcode`, `zod`, `zustand`
-- **Cloud**: `oci-common`, `oci-objectstorage` (OCI Object Storage integration)
+- **UI/state**: `lucide-react` (icons), `qrcode`, `zod`, `zustand`
+- **Cloud**: `@aws-sdk/client-s3` (object storage through any S3-compatible API, OCI included), `nodemailer` (SMTP mail)
 - **Testing**: `vitest`, `@vitest/browser-playwright`, `@vitest/coverage-v8`, `playwright`, `vite`
 - **Storybook**: `storybook` + `@chromatic-com/storybook`, `@storybook/addon-a11y`, `@storybook/addon-docs`, `@storybook/addon-mcp`, `@storybook/addon-vitest`, `@storybook/nextjs-vite`, `eslint-plugin-storybook`
 - **Docs**: `vitepress`, `lcm`; `mintlify` is present but no config found in the repo — likely unused leftover
@@ -56,7 +56,6 @@ No `"test"` script exists — see [Testing](#testing) below.
 
 | Variable | Declared in `.env.example`? | Used at |
 |---|---|---|
-| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Yes | Google Identity Services (OAuth) |
 | `NEXT_PUBLIC_API_BASE_URL` | **No — gap** | `src/lib/api/client.ts`, overrides the default Oracle ORDS endpoint |
 
 ## `.mcp.json`

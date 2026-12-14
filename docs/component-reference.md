@@ -73,7 +73,7 @@ No CSS Modules anywhere in `src/` — styling is entirely Tailwind utilities + t
 | Utilities | `csv.ts`, `download.ts`, `event-color.ts` | CSV export, blob-download trigger, deterministic color-from-string hashing |
 | Time | `server-time.ts` | Fetches `/api/server-time`, computes clock offset for `useServerNow` |
 | API | `api/client.ts`, `api/adapters.ts`, `api/{auth,events,lookups,participants,payments,ratings}.ts`, `api/types.ts` | REST client, DTO→UI adapters, per-resource fetchers, raw DTO types |
-| Auth | `auth/format.ts`, `auth/hash-password.ts`, `auth/password-strength.ts`, `auth/session.ts`, `auth/use-google-id-token.tsx` | Avatar initials, client-side SHA-256 hashing, password rules, session/JWT, Google OAuth bridge |
+| Auth | `auth/format.ts`, `auth/password-strength.ts`, `auth/session.ts` | Avatar initials, password rules, session snapshot |
 | Storage | `oci/object-storage.ts` | Server-only OCI Object Storage client (explicit "never import from client components" warning) |
 | Payments | `payments/cashfree.ts` | Cashfree checkout loader + wrapper (default gateway) |
 | Payments | `payments/razorpay.ts` | Razorpay checkout request/response types + wrapper (legacy, selectable via env) |

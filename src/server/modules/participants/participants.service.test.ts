@@ -37,7 +37,7 @@ const staff = vi.hoisted(() => ({ assertEventStaff: vi.fn() }));
 vi.mock("@/server/modules/panelists/panelists.service", () => staff);
 const access = vi.hoisted(() => ({ managesEvent: vi.fn(async () => false) }));
 vi.mock("@/server/modules/portal/portal.access", () => access);
-vi.mock("@/infrastructure/storage/oci-object-storage", () => ({
+vi.mock("@/infrastructure/storage/media", () => ({
   uploadAudioObject: (...a: unknown[]) => storage.uploadAudioObject(...a),
   startAudioMultipartUpload: (...a: unknown[]) =>
     storage.startAudioMultipartUpload(...a),

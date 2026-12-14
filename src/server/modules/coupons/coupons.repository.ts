@@ -3,9 +3,7 @@ import { standalone, type DbSource } from "@/server/db/transaction";
 
 // Plain SQL for GCODE_COUPONS. The rules that used to live in
 // GCODE_COUPONS_API are in coupons.service.ts; the package is no longer used
-// by events' own code (GCODE_CASHFREE_PAYMENTS_API still calls it
-// internally until payments is ported). Redemption happens inside
-// create_order / the webhook, not here.
+// by events' own code. Redemptions are recorded by cashfree.service.ts.
 
 export type CouponRow = {
   id: number;

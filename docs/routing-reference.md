@@ -33,14 +33,12 @@ src/app/
 │               ├── edit/page.tsx       Loads event+timeline, <EventWizard mode="edit">
 │               └── _components/        overview-/attendees-/live-/communication-tab, registration-trend-chart, status-maps.ts
 │
-├── (auth)/                    Route group — guest-only
-│   ├── layout.tsx               GoogleOAuthProvider + <GuestShell>
-│   ├── sign-in/page.tsx           Form inside a <Modal> (also the intercepted modal target)
-│   ├── sign-up/page.tsx            <SignUpFlow> in Suspense (multi-step)
-│   ├── forgot-password/page.tsx     Calls requestPasswordReset
-│   ├── reset-password/page.tsx       <ResetPasswordForm> in Suspense
-│   └── _components/                    auth-card, google-button, otp-input, sign-in-form, sign-up-flow,
-│                                          step-account-details, step-select-stakeholder, step-verify-otp, reset-password-form
+├── (auth)/                    Route group — forwards to gcode.in (GCODE-Landing-Page owns auth)
+│   ├── sign-in/page.tsx           <ToSharedAuth page="sign-in">, returns to the Events page afterwards
+│   ├── sign-up/page.tsx            <ToSharedAuth page="sign-up">
+│   ├── forgot-password/page.tsx     <ToSharedAuth page="forgot-password">
+│   ├── reset-password/page.tsx       <ToSharedAuth> carrying the reset token
+│   └── _components/                    to-shared-auth.tsx (+ test)
 │
 ├── (public)/                  Route group — public
 │   ├── page.tsx                 "/" → server-side redirect("/events")
