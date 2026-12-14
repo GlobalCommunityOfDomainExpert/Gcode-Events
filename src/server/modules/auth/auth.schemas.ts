@@ -40,8 +40,9 @@ export const verifyOtpSchema = z.object({
 export const ROLE_NAMES = [
   "EXPERT",
   "FRESHER",
-  "STARTUP",
+  "BUSINESS",
   "INSTITUTION",
+  "INVESTOR",
 ] as const;
 
 export const selectRoleSchema = z.object({

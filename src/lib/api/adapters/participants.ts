@@ -15,10 +15,11 @@ import {
 } from "./format";
 
 const ROLE_NAME_MAP: Record<string, AttendeeRole> = {
-  FRESHER: "Fresher",
-  STARTUP: "Startup Founder",
+  FRESHER: "Student / Fresher",
+  BUSINESS: "Business",
   EXPERT: "Domain Expert",
   INSTITUTION: "Institution",
+  INVESTOR: "Investor",
 };
 
 // "Jane Doe" -> "JD". Guest registrants only ever give a full name, no
