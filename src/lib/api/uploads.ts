@@ -1,6 +1,6 @@
 import { ApiError, v1Request } from "./client";
 
-export type ImageUploadKind = "gallery" | "logo";
+export type ImageUploadKind = "gallery" | "logo" | "feedback";
 export type DownscaleKind = ImageUploadKind | "cover" | "card";
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
@@ -10,6 +10,7 @@ const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 const MAX_EDGE: Record<DownscaleKind, number> = {
   gallery: 1600,
   logo: 400,
+  feedback: 1600,
   cover: 2048,
   card: 1600,
 };

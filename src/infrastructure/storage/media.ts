@@ -20,6 +20,12 @@ export async function isOwnAudioObjectUrl(url: string): Promise<boolean> {
   return (await getBlobStore("audio")).keyFromUrl(url) !== null;
 }
 
+// True only for an object in our own media bucket, so a stored screenshot
+// link can't point anywhere else.
+export async function isOwnMediaObjectUrl(url: string): Promise<boolean> {
+  return (await getBlobStore("media")).keyFromUrl(url) !== null;
+}
+
 // Recording container varies by browser: Chrome/Android/desktop Safari give
 // WebM/Opus, iOS Safari's MediaRecorder only supports MP4/AAC. Naming every
 // object ".webm" regardless of actual bytes made iOS-recorded audio

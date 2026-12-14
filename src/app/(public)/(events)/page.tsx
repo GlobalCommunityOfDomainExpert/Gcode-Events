@@ -36,7 +36,6 @@ import {
   priceTone,
 } from "@/lib/event";
 import { AttentionIsland } from "@/components/molecules/attention-island";
-import { ProfileNudge } from "@/components/molecules/profile-nudge";
 import { useEvent } from "@/hooks/use-event";
 import { useEvents } from "@/hooks/use-events";
 import { useLookup } from "@/hooks/use-lookup";
@@ -544,12 +543,6 @@ export default function EventsPage() {
       </div>
 
       <div className="flex flex-col gap-16">
-        {/* Reminders for signed-in users; hidden when there are none. */}
-        <div className="mt-10 space-y-3 empty:hidden">
-          <AttentionIsland />
-          <ProfileNudge />
-        </div>
-
         {/* --------------------------------------------------------- filters
             Single bar that morphs while pinning — see the effect above. The
             sentinel's negative bottom margin cancels the column gap so the
@@ -619,6 +612,11 @@ export default function EventsPage() {
               {renderFilterChips()}
             </div>
           </div>
+        </div>
+
+        {/* Reminders for signed-in users, under the filters; hidden when there are none. */}
+        <div className="-mt-8 space-y-3 empty:hidden">
+          <AttentionIsland />
         </div>
 
         {/* <section className="bg-secondary-light overflow-hidden rounded-lg p-6 sm:p-8">

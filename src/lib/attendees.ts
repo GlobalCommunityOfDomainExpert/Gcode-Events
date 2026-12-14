@@ -1,7 +1,12 @@
 import { phoneCell } from "./csv";
 
 export type AttendeeRole =
-  "Fresher" | "Startup Founder" | "Domain Expert" | "Institution" | "Guest";
+  | "Student / Fresher"
+  | "Business"
+  | "Domain Expert"
+  | "Institution"
+  | "Investor"
+  | "Guest";
 export type AttendanceStatus =
   "registered" | "attended" | "missed" | "cancelled";
 

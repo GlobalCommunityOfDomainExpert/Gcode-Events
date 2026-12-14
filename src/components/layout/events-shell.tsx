@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AppShell } from "./app-shell";
@@ -11,6 +11,7 @@ import {
   CalendarPlus,
   LayoutDashboard,
   LayoutGrid,
+  MessageSquarePlus,
   MonitorPlay,
   PencilLine,
   Receipt,
@@ -22,11 +23,15 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import { Icon } from "@/components/atoms";
 import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
 import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
-import { ProfileMenu, ProfileMenuUser } from "@/components/molecules";
-import { MY_PROFILE_URL } from "@/lib/base-path";
+import {
+  FeedbackDialog,
+  ProfileMenu,
+  ProfileMenuUser,
+} from "@/components/molecules";
 import { isAdmin, Session } from "@/lib/auth/session";
 import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
@@ -203,6 +208,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
   const links = buildEventsNavLinks(session, access.canOrganize);
   const [sidebarOpen, toggleSidebar] = useSidebarOpen();
   const organizerNav = useOrganizerNav();
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const transparent = pathname === "/";
 
   if (!session) {
@@ -289,7 +295,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="navbar"
                 user={user}
-                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
+                onFeedback={() => setFeedbackOpen(true)}
                 onLogout={handleLogout}
               />
             </div>
@@ -308,7 +314,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="sidebar"
                 user={user}
-                onViewProfile={() => window.location.assign(MY_PROFILE_URL)}
+                onFeedback={() => setFeedbackOpen(true)}
                 onLogout={handleLogout}
               />
             </div>
@@ -317,6 +323,18 @@ export function EventsShell({ session, children }: EventsShellProps) {
       }
     >
       <div className={transparent ? "" : "mt-10"}>{children}</div>
+      <button
+        type="button"
+        onClick={() => setFeedbackOpen(true)}
+        className="bg-surface-light text-small text-text-primary border-border-light hover:bg-bg-light focus-visible:ring-primary fixed bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border px-4 py-2 font-medium shadow-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <Icon icon={MessageSquarePlus} size="sm" className="text-secondary" />
+        Send feedback
+      </button>
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </AppShell>
   );
 }
