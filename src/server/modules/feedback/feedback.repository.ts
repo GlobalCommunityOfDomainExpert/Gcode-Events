@@ -27,7 +27,7 @@ export function createFeedbackRepository(source: DbSource = standalone) {
            (feedback_type, user_id, email, full_name, subject, details, expected,
             rating, screenshot_url, page_url, user_agent, viewport)
          VALUES
-           (:type, TO_NUMBER(:userId), :email, :fullName, :subject, :details, :expected,
+           (:type, :userId, :email, :fullName, :subject, :details, :expected,
             :rating, :screenshotUrl, :pageUrl, :userAgent, :viewport)`,
         { ...input },
       );
