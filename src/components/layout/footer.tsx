@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { BASE_PATH } from "@/lib/base-path";
 
-// The GCODE footer, shared by GCODE Events and GCODE Advisory: keep the two copies identical. It matches the gcode.in
+// The GCODE footer, shared by GCODE Events and GCODE Advisory: keep the two copies identical. Its links match the gcode.in
 // site footer (Gcode-landing page, components/layout/Footer.tsx); change them together.
-// Colours are the GCODE brand values written out, since the two apps name their tokens differently.
+// Light, like the apps' earlier footer; colours are the GCODE brand values written out, since the two apps name their
+// tokens differently.
 
 interface FooterLink {
   label: string;
@@ -61,26 +62,24 @@ const COLUMNS: { title: string; links: FooterLink[] }[] = [
 ];
 
 const LINK =
-  "text-[14px] text-white/70 transition-colors duration-200 hover:text-white";
+  "text-[14px] text-[#5a6672] transition-colors duration-200 hover:text-[#16212d]";
 
 export function Footer({ className = "mt-20" }: { className?: string }) {
   return (
     <footer
-      className={`shrink-0 overflow-hidden bg-[#0f1d29] text-white/70 ${className}`}
+      className={`shrink-0 border-t border-[#1a2f3f17] bg-white text-[#5a6672] ${className}`}
     >
-      <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-7">
-        <div className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.6fr_repeat(4,1fr)]">
+      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid gap-10 py-12 sm:grid-cols-2 lg:grid-cols-[1.6fr_repeat(4,1fr)]">
           <div className="sm:col-span-full lg:col-span-1">
-            <span className="mb-[18px] inline-block rounded-xl bg-white px-2.5 py-1.5">
-              {/* eslint-disable-next-line @next/next/no-img-element -- a small static logo; next/image adds nothing here */}
-              <img
-                className="h-9 w-auto"
-                src={`${BASE_PATH}/gcode-logo.png`}
-                alt="GCODE"
-                width={111}
-                height={48}
-              />
-            </span>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small static logo; next/image adds nothing here */}
+            <img
+              className="mb-4 h-7 w-auto"
+              src={`${BASE_PATH}/gcode-logo-black.png`}
+              alt="GCODE"
+              width={120}
+              height={24}
+            />
             <p className="max-w-[320px] text-[14px] leading-relaxed">
               A global community where domain experts, businesses, students,
               institutions and investors connect, collaborate and contribute.
@@ -92,14 +91,14 @@ export function Footer({ className = "mt-20" }: { className?: string }) {
             </address>
             <a
               href={`mailto:${EMAIL}`}
-              className="mt-2.5 inline-block border-b border-[#c8323c] text-[14px] font-semibold text-white"
+              className="mt-2.5 inline-block border-b border-[#c8323c] text-[14px] font-semibold text-[#1b3041]"
             >
               {EMAIL}
             </a>
           </div>
           {COLUMNS.map((col) => (
             <div key={col.title} className="grid content-start gap-[11px]">
-              <p className="mb-1 text-[14px] font-semibold text-white">
+              <p className="mb-1 text-[13px] font-semibold tracking-wide text-[#1b3041] uppercase">
                 {col.title}
               </p>
               {col.links.map((l) =>
@@ -116,16 +115,12 @@ export function Footer({ className = "mt-20" }: { className?: string }) {
             </div>
           ))}
         </div>
-        <p
-          aria-hidden="true"
-          className="mt-2 -mb-1.5 text-center text-[clamp(56px,13.5vw,196px)] leading-[.85] font-extrabold tracking-[-0.05em] whitespace-nowrap text-transparent select-none [-webkit-text-stroke:1px_rgba(255,255,255,.08)]"
-        >
-          POWER IT UP
-        </p>
-        <div className="border-t border-white/10 pt-[22px] pb-7 text-[13px]">
+      </div>
+      <div className="border-t border-[#1a2f3f17] px-4 py-4 sm:px-6 lg:px-8">
+        <p className="text-center text-[13px]">
           © {new Date().getFullYear()} GCODE – Global Community of Domain
           Experts. All rights reserved.
-        </div>
+        </p>
       </div>
     </footer>
   );
