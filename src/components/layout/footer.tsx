@@ -66,7 +66,7 @@ const LINK =
 export function Footer({ className = "mt-20" }: { className?: string }) {
   return (
     <footer
-      className={`overflow-hidden bg-[#0f1d29] text-white/70 ${className}`}
+      className={`shrink-0 overflow-hidden bg-[#0f1d29] text-white/70 ${className}`}
     >
       <div className="mx-auto w-full max-w-[1200px] px-4 sm:px-7">
         <div className="grid gap-10 py-14 sm:grid-cols-2 lg:grid-cols-[1.6fr_repeat(4,1fr)]">
