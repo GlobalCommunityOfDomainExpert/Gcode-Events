@@ -1,6 +1,5 @@
 export * from "./app-shell";
 export * from "./ask-ai-button";
-export * from "./authed-shell";
 export * from "./events-shell";
 export * from "./footer";
 export * from "./guest-shell";

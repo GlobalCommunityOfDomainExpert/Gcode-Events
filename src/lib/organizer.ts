@@ -1,4 +1,5 @@
 import { hasEventEnded, type Event } from "@/lib/event";
+import { hasLiveRoom } from "@/lib/live-room";
 
 // What an organizer needs for a given event, decided from its type, mode and
 // passes — so hackathons get judging, paid events
@@ -7,25 +8,34 @@ import { hasEventEnded, type Event } from "@/lib/event";
 export interface EventTools {
   /** Rounds, scoring, shortlists — events where people compete or perform. */
   judging: boolean;
+  /** The Rounds page: judging events, plus any with a Participant pass. */
+  rounds: boolean;
   /** Coupons + UPI claims — anything with a paid pass. */
   money: boolean;
   /** Door check-in — anything with a physical venue. */
   checkIn: boolean;
+  /** GCODE live room — online events (hybrid once the server flags it). */
+  liveRoom: boolean;
 }
 
 const COMPETITIVE = ["Hackathon", "Cultural Event"];
 
 export function eventTools(event: Event): EventTools {
+  // A participant pass alone isn't judging (e.g. a webinar's paid clinic);
+  // competitive formats are, and so is anything that already has rounds.
+  const judging = COMPETITIVE.includes(event.type) || event.rounds.length > 0;
   return {
-    // A participant pass alone isn't judging (e.g. a webinar's paid clinic);
-    // competitive formats are, and so is anything that already has rounds.
-    judging: COMPETITIVE.includes(event.type) || event.rounds.length > 0,
+    judging,
+    // But the page is the only place to add rounds, so any event that takes
+    // participants can reach it.
+    rounds: judging || event.participantRegistration.enabled,
     money:
       (event.attendeeRegistration.enabled &&
         event.attendeeRegistration.price > 0) ||
       (event.participantRegistration.enabled &&
         event.participantRegistration.price > 0),
     checkIn: event.mode !== "Online",
+    liveRoom: hasLiveRoom(event),
   };
 }
 
@@ -110,7 +120,9 @@ export const totalCapacity = (event: Event) => {
 };
 
 export const revenueOf = (event: Event) =>
-  event.registeredCount * (event.attendeeRegistration.price || 0) +
+  // Speakers' free tickets are registrations, not money.
+  (event.registeredCount - (event.complimentaryCount ?? 0)) *
+    (event.attendeeRegistration.price || 0) +
   (event.participantRegistration.registeredCount || 0) *
     (event.participantRegistration.price || 0);
 

@@ -1,7 +1,12 @@
 import { phoneCell } from "./csv";
 
 export type AttendeeRole =
-  "Fresher" | "Startup Founder" | "Domain Expert" | "Institution" | "Guest";
+  | "Student / Fresher"
+  | "Business"
+  | "Domain Expert"
+  | "Institution"
+  | "Investor"
+  | "Guest";
 export type AttendanceStatus =
   "registered" | "attended" | "missed" | "cancelled";
 
@@ -16,6 +21,9 @@ export interface Attendee {
   ticketType: "Free" | "Paid";
   quantity?: number; // ticket count for this registration; unset defaults to 1
   amountPaid?: number;
+  speaker?: boolean;
+  /** A speaker's free ticket: no money was taken for it. */
+  complimentary?: boolean;
   status: AttendanceStatus;
   registeredAt: string;
   category: "Attendee" | "Participant";
@@ -57,17 +65,24 @@ export function audioSubmissionStatus(
   return now.getTime() > deadline ? "disqualified" : "pending";
 }
 
-// A submission URL is either something we uploaded to OCI Object Storage
+// A submission URL is either something we uploaded to object storage
 // ourselves (audio file, upload/record modes) or a participant-hosted
 // external link (Google Drive/YouTube/etc., link mode) — same field either
 // way (see the audioSubmissionUrl comment above). Client-safe check by
-// hostname pattern only, no bucket name/credentials involved — the
-// server-only equivalent (src/lib/oci/object-storage.ts's
-// isOwnAudioObjectUrl) does the real validation before actually fetching
-// anything.
+// hostname only, no bucket name/credentials involved — the server-only
+// equivalent (src/infrastructure/storage/media.ts's isOwnAudioObjectUrl)
+// does the real validation before actually fetching anything. OCI hosts are
+// always accepted, since older rows point there; NEXT_PUBLIC_STORAGE_HOST
+// adds the host of another provider (the s3 driver's STORAGE_PUBLIC_URL).
+const STORAGE_HOST = process.env.NEXT_PUBLIC_STORAGE_HOST;
+
 export function isUploadedAudioUrl(url: string): boolean {
   try {
-    return new URL(url).hostname.endsWith(".oraclecloud.com");
+    const { hostname } = new URL(url);
+    return (
+      hostname.endsWith(".oraclecloud.com") ||
+      (!!STORAGE_HOST && hostname === STORAGE_HOST)
+    );
   } catch {
     return false;
   }

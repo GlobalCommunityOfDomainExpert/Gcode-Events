@@ -1,86 +1,54 @@
-import { apiRequest } from "./client";
+import { v1Request } from "./client";
+import { clearSession, setSession } from "@/lib/auth/session";
+import type {
+  AuthUser,
+  MessageResult,
+} from "@/server/modules/auth/auth.schemas";
 
-export function signUp(
-  email: string,
-  fullName: string,
-  phone: string,
-  password: string,
-): Promise<{ user_id: number }> {
-  return apiRequest("/auth/sign-up", {
-    method: "POST",
-    body: { email, full_name: fullName, phone, password },
-  });
-}
+// /api/v1/auth/*. Request/response shapes come from the shared contract in
+// src/server/modules/auth/auth.schemas.ts. Signing in, signing up and
+// password resets happen on gcode.in (GCODE-Landing-Page); this app only
+// reads the shared session, verifies guest emails and signs out.
 
-// Guest checkout email verification — no account is created, just an
-// OTP row in the same GCODE_PENDING_USERS table sign-up uses
-// (AUTH_PKG.send_guest_otp), password_hash left untouched/null.
+// Guest checkout email verification — no account is created.
 export function sendGuestOtp(
   email: string,
   fullName?: string,
-): Promise<{ message: string }> {
-  return apiRequest("/auth/guest-otp", {
+): Promise<MessageResult> {
+  return v1Request("/auth/guest-otp", {
     method: "POST",
-    body: { email, full_name: fullName },
+    body: { email, fullName },
   });
 }
 
 export function verifyOtp(
   email: string,
-  otpCode: string,
+  code: string,
   purpose: string,
-): Promise<{ message: string }> {
-  return apiRequest("/auth/verify-otp", {
+): Promise<MessageResult> {
+  return v1Request("/auth/verify-otp", {
     method: "POST",
-    body: { email: email, otp_code: otpCode, purpose },
+    body: { email, code, purpose },
   });
 }
 
-export function selectStakeholder(
-  userId: number,
-  email: string,
-  roleName: string,
-): Promise<{ message: string; token: string }> {
-  return apiRequest("/auth/select-stakeholder", {
-    method: "POST",
-    body: { user_id: userId, email, role_name: roleName },
-  });
+let synced: Promise<void> | null = null;
+
+// The snapshot only mirrors the cookie, and the cookie can change without this app knowing: signing in or out on
+// gcode.in or in Advisory (same domain, same gcode_session cookie), or the server ending the session. So once per page
+// load, ask the server who is signed in and make the snapshot match. Callers can await it before deciding someone is
+// signed out.
+export function syncSession(): Promise<void> {
+  synced ??= v1Request<AuthUser | null>("/auth/me", { cache: "no-store" })
+    .then((user) => (user ? setSession(user) : clearSession()))
+    // Network error: keep whatever we had; the server still checks the cookie on every request.
+    .catch(() => {});
+  return synced;
 }
 
-export function signIn(
-  email: string,
-  password: string,
-): Promise<{ user_id: number; role_name: string; token: string }> {
-  return apiRequest("/auth/sign-in", {
-    method: "POST",
-    body: { email, password },
-  });
-}
-
-export function oauthLoginGoogle(
-  idToken: string,
-): Promise<{ user_id: number; role_name: string; token: string }> {
-  return apiRequest("/auth/oauth-login", {
-    method: "POST",
-    body: { id_token: idToken },
-  });
-}
-
-export function requestPasswordReset(
-  email: string,
-): Promise<{ message: string }> {
-  return apiRequest("/auth/forgot-password", {
-    method: "POST",
-    body: { email, origin: window.location.origin },
-  });
-}
-
-export function resetPassword(
-  token: string,
-  newPassword: string,
-): Promise<{ message: string }> {
-  return apiRequest("/auth/reset-password", {
-    method: "POST",
-    body: { token, new_password: newPassword },
-  });
+export async function signOut(): Promise<void> {
+  clearSession();
+  // Best effort: the local profile is already gone, and an expired cookie
+  // is rejected server-side anyway.
+  await v1Request("/auth/sign-out", { method: "POST" }).catch(() => {});
 }

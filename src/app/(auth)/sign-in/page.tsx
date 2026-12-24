@@ -1,22 +1,14 @@
-"use client";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { ToSharedAuth } from "../_components/to-shared-auth";
 
-import { useRouter } from "next/navigation";
-import { Modal } from "@/components/molecules";
-import { AuthCard } from "../_components/auth-card";
-import { SignInForm } from "../_components/sign-in-form";
+export const metadata: Metadata = { title: "Sign in · GCODE", robots: { index: false } };
 
-export default function SignInPage() {
-  const router = useRouter();
-
+/** Forwards to gcode.in's sign-in page; see to-shared-auth.tsx. */
+export default function Page() {
   return (
-    <Modal open onClose={() => router.back()} size="lg" bodyClassName="p-0">
-      <AuthCard
-        variant="modal"
-        title="Welcome Back"
-        subtitle="Sign in to your GCODE account"
-      >
-        <SignInForm />
-      </AuthCard>
-    </Modal>
+    <Suspense fallback={null}>
+      <ToSharedAuth page="sign-in" />
+    </Suspense>
   );
 }

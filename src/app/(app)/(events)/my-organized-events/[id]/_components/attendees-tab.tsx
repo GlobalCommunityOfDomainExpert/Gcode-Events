@@ -32,8 +32,8 @@ import { Event } from "@/lib/event";
 import {
   listParticipantTeamMembers,
   listParticipantYoutubeTracks,
-  ParticipantTeamMemberApi,
-  ParticipantYoutubeTrackApi,
+  type TeamMember,
+  type YoutubeTrack,
   removeParticipant,
 } from "@/lib/api/participants";
 import { ApiError } from "@/lib/api/client";
@@ -45,6 +45,7 @@ import {
   submissionStatusTone,
   ticketTypeTone,
 } from "./status-maps";
+import { withBasePath } from "@/lib/base-path";
 
 const AGE_CATEGORY_LABELS: Record<"YOUNGSTER" | "ADULT" | "SENIOR", string> = {
   YOUNGSTER: "Youngster (below 18)",
@@ -116,8 +117,8 @@ export function AttendeesTab({
     useState<AttendeesCategoryFilterValue>("all");
   const [page, setPage] = useState(1);
   const [viewing, setViewing] = useState<Attendee | null>(null);
-  const [tracks, setTracks] = useState<ParticipantYoutubeTrackApi[]>([]);
-  const [members, setMembers] = useState<ParticipantTeamMemberApi[]>([]);
+  const [tracks, setTracks] = useState<YoutubeTrack[]>([]);
+  const [members, setMembers] = useState<TeamMember[]>([]);
   const [toRemove, setToRemove] = useState<string[] | null>(null);
   const [removing, setRemoving] = useState(false);
 
@@ -433,12 +434,17 @@ export function AttendeesTab({
                       >
                         {a.category}
                       </Badge>
+                      {a.speaker && (
+                        <Badge tone="primary" size="sm">
+                          Speaker
+                        </Badge>
+                      )}
                       <Badge
                         variant="muted"
                         tone={ticketTypeTone[a.ticketType]}
                         size="sm"
                       >
-                        {a.ticketType}
+                        {a.complimentary ? "Complimentary" : a.ticketType}
                         {(a.quantity ?? 1) > 1 ? ` ×${a.quantity}` : ""}
                       </Badge>
                       {submission && (
@@ -613,7 +619,7 @@ export function AttendeesTab({
                 <ul className="space-y-1.5">
                   {members.map((m, i) => (
                     <li key={i} className="text-body">
-                      {m.member_name}
+                      {m.memberName}
                     </li>
                   ))}
                 </ul>
@@ -628,14 +634,14 @@ export function AttendeesTab({
                 <ul className="space-y-1.5">
                   {tracks.map((t, i) => (
                     <li key={i} className="text-small">
-                      <span className="font-medium">{t.track_name}</span>
+                      <span className="font-medium">{t.trackName}</span>
                       <a
-                        href={t.youtube_url}
+                        href={t.youtubeUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="text-primary block truncate underline"
                       >
-                        {t.youtube_url}
+                        {t.youtubeUrl}
                       </a>
                     </li>
                   ))}
@@ -651,7 +657,7 @@ export function AttendeesTab({
                 {isUploadedAudioUrl(viewing.audioSubmissionUrl) ? (
                   <audio
                     controls
-                    src={`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`}
+                    src={withBasePath(`/api/audio-proxy?url=${encodeURIComponent(viewing.audioSubmissionUrl)}`)}
                     className="w-full"
                   />
                 ) : (

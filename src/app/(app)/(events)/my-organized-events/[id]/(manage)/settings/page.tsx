@@ -10,10 +10,14 @@ import {
   ValueLine,
 } from "@/components/molecules";
 import { Button, ButtonLink } from "@/components/atoms";
-import { deleteEvent, updateEvent } from "@/lib/api/events";
+import { deleteEvent, patchEvent } from "@/lib/api/events";
 import { getStatuses } from "@/lib/api/lookups";
+import { isAdmin } from "@/lib/auth/session";
+import { deleteRule } from "@/lib/event-delete";
+import { useSession } from "@/hooks/use-session";
 import { useOrganizedEvent } from "../../_components/event-context";
 import { CancelEventModal } from "../../_components/cancel-event-modal";
+import { appUrl } from "@/lib/base-path";
 
 type Pending = "cancel" | "delete" | null;
 
@@ -31,6 +35,7 @@ function EventSettings() {
   const { event, attendees, refreshEvent, notify, isCancelled } =
     useOrganizedEvent();
   const searchParams = useSearchParams();
+  const session = useSession();
   // Jump to → "Cancel this event" lands here with ?action=cancel
   const [pending, setPending] = useState<Pending>(() =>
     searchParams.get("action") === "cancel" && event.status !== "CANCELLED"
@@ -41,12 +46,18 @@ function EventSettings() {
   const [error, setError] = useState("");
 
   const isDraft = event.status === "DRAFT";
-  const publicPath = `/events/${event.id}`;
+  const publicPath = `/${event.id}`;
+  const registrations = Math.max(attendees.length, event.registeredCount);
+  const rule = deleteRule({
+    status: event.status ?? "",
+    registrations,
+    isAdmin: isAdmin(session),
+  });
 
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(
-        `${window.location.origin}${publicPath}`,
+        appUrl(publicPath),
       );
       notify("Public event link copied");
     } catch {
@@ -65,9 +76,9 @@ function EventSettings() {
     setError("");
     try {
       const statuses = await getStatuses();
-      const cancelled = statuses.find((s) => s.status_code === "CANCELLED");
+      const cancelled = statuses.find((s) => s.code === "CANCELLED");
       if (!cancelled) throw new Error("missing CANCELLED status");
-      await updateEvent(event.id, { status_id: cancelled.id });
+      await patchEvent(event.id, { statusId: cancelled.id });
       await refreshEvent();
       setPending(null);
       notify("Event cancelled");
@@ -82,10 +93,15 @@ function EventSettings() {
     setBusy(true);
     setError("");
     try {
+      if (!rule.allowed) throw new Error("not allowed");
       await deleteEvent(event.id);
       router.push("/my-organized-events");
-    } catch {
-      setError("Couldn't delete the draft. Please try again.");
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Couldn't delete the event. Please try again.",
+      );
       setBusy(false);
     }
   }
@@ -164,21 +180,25 @@ function EventSettings() {
               }
             />
           )}
-          {isDraft && (
+          {rule.allowed ? (
             <ValueLine
-              text="Delete this draft"
-              sub="Removes the draft permanently."
+              text={rule.draft ? "Delete this draft" : "Delete this event"}
+              sub={
+                rule.draft
+                  ? "Removes the draft permanently."
+                  : `Removes the event${registrations ? ` and its ${registrations} registration${registrations > 1 ? "s" : ""}` : ""} permanently. Admin only.`
+              }
               action={
                 <Button
                   variant="danger-ghost"
                   size="sm"
                   onClick={() => setPending("delete")}
                 >
-                  Delete draft
+                  {rule.draft ? "Delete draft" : "Delete event"}
                 </Button>
               }
             />
-          )}
+          ) : null}
         </SettingGroup>
       </div>
 
@@ -186,7 +206,7 @@ function EventSettings() {
         open={pending === "cancel"}
         onClose={closeModal}
         event={event}
-        registrations={Math.max(attendees.length, event.registeredCount)}
+        registrations={registrations}
         busy={busy}
         error={error}
         onConfirm={() => void confirmCancel()}
@@ -195,7 +215,11 @@ function EventSettings() {
       <Modal
         open={pending === "delete"}
         onClose={closeModal}
-        title="Delete this draft?"
+        title={
+          rule.allowed && !rule.draft
+            ? "Delete this event?"
+            : "Delete this draft?"
+        }
         footer={
           <>
             <Button
@@ -204,7 +228,7 @@ function EventSettings() {
               onClick={closeModal}
               disabled={busy}
             >
-              Keep draft
+              {rule.allowed && !rule.draft ? "Keep event" : "Keep draft"}
             </Button>
             <Button
               variant="danger"
@@ -212,15 +236,29 @@ function EventSettings() {
               loading={busy}
               onClick={confirmDelete}
             >
-              Delete draft
+              {rule.allowed && !rule.draft ? "Delete event" : "Delete draft"}
             </Button>
           </>
         }
       >
         <div className="space-y-3">
           <p>
-            This permanently removes the draft and anything you&apos;ve entered.
+            {rule.allowed && !rule.draft
+              ? `This permanently removes "${event.title}"${registrations ? ` and its ${registrations} registration${registrations > 1 ? "s" : ""}` : ""}. This can't be undone.`
+              : "This permanently removes the draft and anything you've entered."}
           </p>
+          {rule.allowed && rule.override && (
+            <Banner tone="danger">
+              Admin override: this event has more than 2 registrations, and they
+              are deleted with it.
+            </Banner>
+          )}
+          {rule.allowed && rule.override && (
+            <Banner tone="danger">
+              Admin override: this event has more than 2 registrations, and they
+              are deleted with it.
+            </Banner>
+          )}
           {error && <Banner tone="danger">{error}</Banner>}
         </div>
       </Modal>

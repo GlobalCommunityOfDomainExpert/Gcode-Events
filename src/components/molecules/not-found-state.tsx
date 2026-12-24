@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Compass, LucideIcon } from "lucide-react";
 import { ButtonLink, Icon } from "@/components/atoms";
 
@@ -7,6 +8,8 @@ export interface NotFoundStateProps {
   description: string;
   actionHref: string;
   actionLabel: string;
+  /** A second action beside the link. */
+  extra?: ReactNode;
 }
 
 // In-page "not found / can't open this" state (missing event, bad invite
@@ -19,6 +22,7 @@ export function NotFoundState({
   description,
   actionHref,
   actionLabel,
+  extra,
 }: NotFoundStateProps) {
   return (
     <div
@@ -37,7 +41,8 @@ export function NotFoundState({
       </h2>
       <p className="text-body text-text-secondary mt-3">{description}</p>
 
-      <div className="mt-8">
+      <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+        {extra}
         <ButtonLink href={actionHref} variant="primary">
           {actionLabel}
         </ButtonLink>

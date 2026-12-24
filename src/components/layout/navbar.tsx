@@ -14,12 +14,15 @@ import {
 import { Button, Icon } from "@/components/atoms";
 import { Dropdown, DropdownItem } from "@/components/molecules";
 import Image from "next/image";
+import { withBasePath } from "@/lib/base-path";
 
 export interface NavLink {
   label: string;
   href?: string;
   /** Renders this link as a dropdown with these items instead of a plain link. */
   children?: { label: string; href: string }[];
+  /** Another GCODE app on this domain (e.g. "/advisory"): a plain link, since <Link> would put /events in front. */
+  site?: boolean;
 }
 
 export interface NavbarProps {
@@ -42,7 +45,7 @@ export interface NavbarProps {
   transparent?: boolean;
 }
 
-const defaultLinks: NavLink[] = [{ label: "Events", href: "/events" }];
+const defaultLinks: NavLink[] = [{ label: "Events", href: "/" }];
 
 const defaultResourcesItems: DropdownItem[] = [];
 
@@ -116,6 +119,17 @@ function DesktopNavLinks({ links, pathname }: DesktopNavLinksProps) {
             />
           );
         }
+        if (link.site) {
+          return (
+            <a
+              key={link.label}
+              href={link.href ?? "#"}
+              className={navLinkClass(false)}
+            >
+              {link.label}
+            </a>
+          );
+        }
         return (
           <Link
             key={link.label}
@@ -135,7 +149,7 @@ interface DesktopActionsProps {
   accountMenu?: ReactNode;
   secondaryCtaLabel?: string;
   onSecondaryCtaClick?: () => void;
-  ctaLabel: string;
+  ctaLabel?: string;
   onCtaClick?: () => void;
 }
 
@@ -149,7 +163,7 @@ function DesktopActions({
   onCtaClick,
 }: DesktopActionsProps) {
   return (
-    <div className="mr-5 hidden items-center gap-3 md:flex">
+    <div className="mr-5 hidden items-center gap-3 lg:flex">
       {accountMenu ?? (
         <>
           {secondaryCtaLabel && (
@@ -162,9 +176,11 @@ function DesktopActions({
               {secondaryCtaLabel}
             </Button>
           )}
-          <Button variant="accent" size="sm" onClick={onCtaClick}>
-            {ctaLabel}
-          </Button>
+          {ctaLabel && (
+            <Button variant="accent" size="sm" onClick={onCtaClick}>
+              {ctaLabel}
+            </Button>
+          )}
         </>
       )}
     </div>
@@ -218,6 +234,14 @@ function MobileMenuPanel({
                   </Link>
                 ))}
               </div>
+            ) : link.site ? (
+              <a
+                key={link.label}
+                href={link.href ?? "#"}
+                className="text-body block rounded-sm px-2 py-2 font-medium text-white/80 hover:bg-white/10 hover:text-white"
+              >
+                {link.label}
+              </a>
             ) : (
               <Link
                 key={link.label}
@@ -270,7 +294,7 @@ function MobileMenuPanel({
 export function Navbar({
   logo = (
     <Image
-      src={"/app-logo.png"}
+      src={withBasePath("/app-logo.png")}
       width={100}
       height={20}
       alt="logo"
@@ -324,13 +348,13 @@ export function Navbar({
           <DesktopNavLinks links={links} pathname={pathname} />
         </div>
 
-        {/* <DesktopActions
+        <DesktopActions
           accountMenu={accountMenu}
           secondaryCtaLabel={secondaryCtaLabel}
           onSecondaryCtaClick={onSecondaryCtaClick}
           ctaLabel={ctaLabel}
           onCtaClick={onCtaClick}
-        /> */}
+        />
 
         <div className="flex items-center gap-2 lg:hidden">
           {/* <button

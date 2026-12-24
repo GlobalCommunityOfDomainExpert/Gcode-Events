@@ -6,9 +6,7 @@ import { Compass, ExternalLink } from "lucide-react";
 import { Badge, ButtonLink } from "@/components/atoms";
 import {
   Banner,
-  ManageEventSkeleton,
-  NotFoundState,
-} from "@/components/molecules";
+  ManageEventSkeleton, LoadErrorState } from "@/components/molecules";
 import { BackLink, PageHeader, Toast } from "@/components/layout";
 import { eventTypeTone, priceTone, UpiClaim } from "@/lib/event";
 import { listUpiClaims } from "@/lib/api/upi-claims";
@@ -59,8 +57,12 @@ export default function OrganizedEventLayout({
   const refreshClaims = useCallback(async () => {
     if (!money) return;
     try {
-      const items = await listUpiClaims(params.id);
-      setClaims(items.map(adaptUpiClaim));
+      const items = await listUpiClaims(params.id).catch((err: unknown) => {
+        // Only feeds the sidebar badge and Next steps; keep what we have.
+        console.error("[upi-claims] couldn't load", err);
+        return null;
+      });
+      if (items) setClaims(items.map(adaptUpiClaim));
     } finally {
       setClaimsLoaded(true);
     }
@@ -136,10 +138,11 @@ export default function OrganizedEventLayout({
   if (!event || !value) {
     return (
       <div className="pt-8">
-        <NotFoundState
+        <LoadErrorState
+          missing={eventStatus === "missing"}
           icon={Compass}
           title="Event not found"
-          description="This event may not exist, or it couldn't be loaded."
+          description="This event doesn't exist."
           actionHref="/my-organized-events"
           actionLabel="Back to Organizing"
         />
@@ -189,7 +192,7 @@ export default function OrganizedEventLayout({
             <div className="flex flex-wrap items-center gap-2">
               <JumpTo event={event} onNotify={(m) => notify(m, "info")} />
               <ButtonLink
-                href={`/events/${event.id}`}
+                href={`/${event.id}`}
                 variant="secondary"
                 size="sm"
               >

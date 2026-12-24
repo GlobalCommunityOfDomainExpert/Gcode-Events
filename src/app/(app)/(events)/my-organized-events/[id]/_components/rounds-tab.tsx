@@ -47,6 +47,7 @@ import { useSession } from "@/hooks/use-session";
 import { roundDecisionLabel, roundDecisionTone } from "./status-maps";
 import { LiveRoundPanel } from "./live-round-panel";
 import { AddParticipantsPanel } from "./add-participants-panel";
+import { withBasePath } from "@/lib/base-path";
 
 export interface RoundsTabProps {
   event: Event;
@@ -147,11 +148,21 @@ export function RoundsTab({
     }
   }
 
+  // First load: the same requests as refreshDecisions/refreshScores, with
+  // state set only from the promises.
   useEffect(() => {
-    void refreshDecisions();
-    void refreshScores();
+    listRoundDecisions(event.id)
+      .then((items) => setDecisions(items.map(adaptRoundDecision)))
+      .catch(() => {
+        // best-effort — badges just won't show if this fails
+      });
+    listRoundScores(event.id)
+      .then((items) => setScores(items.map(adaptRoundScore)))
+      .catch(() => {
+        // best-effort — score cells just show blank if this fails
+      });
     void (async () => {
-      const items = await listEventPanelists(event.id);
+      const items = await listEventPanelists(event.id).catch(() => []);
       const accepted = items
         .map(adaptEventPanelist)
         .filter((p) => p.status === "ACCEPTED" && p.userId);
@@ -168,7 +179,6 @@ export function RoundsTab({
       setPanelists(deduped);
       setExpectedJudgeIds(deduped.map((p) => p.userId as string));
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [event.id]);
 
   useEffect(() => {
@@ -179,7 +189,9 @@ export function RoundsTab({
         setRoundRatings([]);
         return;
       }
-      const items = await listRoundRatings(event.id, activeRoundId);
+      const items = await listRoundRatings(event.id, activeRoundId).catch(
+        () => [],
+      );
       if (!cancelled) setRoundRatings(items);
     })();
     return () => {
@@ -508,7 +520,7 @@ export function RoundsTab({
     !isRoundDecided(participantIds, decisions, previousRound.id);
 
   const ratingsByParticipant = useMemo(
-    () => new Map(roundRatings.map((r) => [String(r.participant_id), r])),
+    () => new Map(roundRatings.map((r) => [String(r.participantId), r])),
     [roundRatings],
   );
 
@@ -637,7 +649,7 @@ export function RoundsTab({
               return (
                 <audio
                   controls
-                  src={`/api/audio-proxy?url=${encodeURIComponent(row.audioSubmissionUrl)}`}
+                  src={withBasePath(`/api/audio-proxy?url=${encodeURIComponent(row.audioSubmissionUrl)}`)}
                   className="h-8 max-w-56"
                 />
               );
@@ -662,9 +674,9 @@ export function RoundsTab({
               }
               return (
                 <span className="text-text-primary">
-                  {(summary.avg_rating / 10).toFixed(1)} / 10{" "}
+                  {(summary.avgRating / 10).toFixed(1)} / 10{" "}
                   <span className="text-text-secondary">
-                    ({summary.rating_count})
+                    ({summary.ratingCount})
                   </span>
                 </span>
               );

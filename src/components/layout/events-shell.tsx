@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AppShell } from "./app-shell";
@@ -11,29 +11,45 @@ import {
   CalendarPlus,
   LayoutDashboard,
   LayoutGrid,
+  MessageSquarePlus,
+  MonitorPlay,
   PencilLine,
   Receipt,
   Settings,
+  ShieldCheck,
   Tag,
   Ticket,
   Trophy,
   UserCheck,
   Users,
 } from "lucide-react";
+import { Icon } from "@/components/atoms";
 import { OrganizerNavEvent, useOrganizerNav } from "@/hooks/use-organizer-nav";
+import { useManagedEvents } from "@/hooks/use-managed-events";
 import { useSidebarOpen } from "@/hooks/use-sidebar-open";
-import { ProfileMenu, ProfileMenuUser } from "@/components/molecules";
-import { clearSession, isAdmin, Session } from "@/lib/auth/session";
+import {
+  FeedbackDialog,
+  ProfileMenu,
+  ProfileMenuUser,
+} from "@/components/molecules";
+import { isAdmin, Session } from "@/lib/auth/session";
+import { signOut } from "@/lib/api/auth";
 import { initials } from "@/lib/auth/format";
 
-// "My Events" only shown to admins (Attending/Organizing) — hidden for
-// everyone else for now, including signed-in non-admins.
-function buildEventsNavLinks(session: Session | null): NavLink[] {
+// "My Events": admins and event organizers get a menu (Attending/Organizing);
+// everyone else signed in gets a plain link to the events they're attending.
+function buildEventsNavLinks(
+  session: Session | null,
+  canOrganize: boolean,
+): NavLink[] {
   const base: NavLink[] = [
-    { label: "Home", href: "https://gcode.in" },
-    { label: "Events", href: "/events" },
+    // Advisory is GCODE's home app; same domain, so a root path (a plain link: see NavLink.site).
+    { label: "Home", href: "/advisory", site: true },
+    { label: "Events", href: "/" },
   ];
-  if (!session || !isAdmin(session)) return base;
+  if (!session) return base;
+  if (!canOrganize)
+    return [...base, { label: "My Events", href: "/my-events" }];
   return [
     ...base,
     {
@@ -60,6 +76,7 @@ function organizerRoute(pathname: string): { show: boolean; eventId?: string } {
 function buildOrganizerLinks(
   eventId: string | undefined,
   nav: OrganizerNavEvent | null,
+  canHost: boolean,
 ): SidebarLink[] {
   const top: SidebarLink[] = [
     {
@@ -68,11 +85,15 @@ function buildOrganizerLinks(
       icon: LayoutGrid,
       groupLabel: "Organizing",
     },
-    {
-      label: "Host an event",
-      href: `${ORGANIZER_ROOT}/new`,
-      icon: CalendarPlus,
-    },
+    ...(canHost
+      ? [
+          {
+            label: "Host an event",
+            href: `${ORGANIZER_ROOT}/new`,
+            icon: CalendarPlus,
+          },
+        ]
+      : []),
   ];
   const account: SidebarLink[] = [
     {
@@ -81,7 +102,7 @@ function buildOrganizerLinks(
       icon: Ticket,
       groupLabel: "Account",
     },
-    { label: "Browse events", href: "/events", icon: CalendarCheck },
+    { label: "Browse events", href: "/", icon: CalendarCheck },
   ];
   // Only show an event's sections while its own page is open, so a stale
   // value from the previous event never leaks another event's links.
@@ -90,7 +111,13 @@ function buildOrganizerLinks(
   const base = `${ORGANIZER_ROOT}/${eventId}`;
   // Sections follow the event type: judging for competitive formats, money
   // tools only when something is paid.
-  const tools = nav.tools ?? { judging: nav.showRounds, money: true };
+  const tools = nav.tools ?? {
+    judging: nav.showRounds,
+    rounds: nav.showRounds,
+    money: true,
+    checkIn: false,
+    liveRoom: false,
+  };
   const event: SidebarLink[] = [
     {
       label: "Overview",
@@ -111,7 +138,7 @@ function buildOrganizerLinks(
       href: `${base}/panelists`,
       icon: UserCheck,
     },
-    ...(tools.judging
+    ...(tools.rounds
       ? ([
           {
             label: "Rounds & judging",
@@ -119,6 +146,16 @@ function buildOrganizerLinks(
             icon: Trophy,
             groupLabel: "Run the event",
             badge: nav.roundsCount ? String(nav.roundsCount) : undefined,
+          },
+        ] as SidebarLink[])
+      : []),
+    ...(tools.liveRoom
+      ? ([
+          {
+            label: "Live room",
+            href: `${base}/webinar`,
+            icon: MonitorPlay,
+            ...(tools.rounds ? {} : { groupLabel: "Run the event" }),
           },
         ] as SidebarLink[])
       : []),
@@ -136,10 +173,15 @@ function buildOrganizerLinks(
         ] as SidebarLink[])
       : []),
     {
+      label: "Team & access",
+      href: `${base}/team`,
+      icon: ShieldCheck,
+      groupLabel: "Manage",
+    },
+    {
       label: "Settings",
       href: `${base}/settings`,
       icon: Settings,
-      groupLabel: "Manage",
     },
   ];
   return [
@@ -162,10 +204,12 @@ export interface EventsShellProps {
 export function EventsShell({ session, children }: EventsShellProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const links = buildEventsNavLinks(session);
+  const access = useManagedEvents(session);
+  const links = buildEventsNavLinks(session, access.canOrganize);
   const [sidebarOpen, toggleSidebar] = useSidebarOpen();
   const organizerNav = useOrganizerNav();
-  const transparent = pathname === "/events";
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const transparent = pathname === "/";
 
   if (!session) {
     return (
@@ -178,6 +222,22 @@ export function EventsShell({ session, children }: EventsShellProps) {
             secondaryCtaLabel="Sign In"
             onSecondaryCtaClick={() => router.push("/sign-in")}
             transparent={transparent}
+            mobileFooter={
+              <div className="flex gap-3 p-3">
+                <Link
+                  href="/sign-in"
+                  className="text-body text-primary font-medium"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  href="/sign-up"
+                  className="text-body text-primary font-medium"
+                >
+                  Register
+                </Link>
+              </div>
+            }
           />
         }
         sidebar={null}
@@ -193,15 +253,15 @@ export function EventsShell({ session, children }: EventsShellProps) {
     avatarInitials: initials(session.fullName),
   };
 
-  function handleLogout() {
-    clearSession();
+  async function handleLogout() {
+    await signOut();
     router.push("/sign-in");
   }
 
   const route = organizerRoute(pathname);
-  const showSidebar = route.show && isAdmin(session);
+  const showSidebar = route.show && access.canOrganize;
   const sidebarLinks = showSidebar
-    ? buildOrganizerLinks(route.eventId, organizerNav)
+    ? buildOrganizerLinks(route.eventId, organizerNav, access.isAdmin)
     : [];
 
   return (
@@ -235,7 +295,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="navbar"
                 user={user}
-                onViewProfile={() => router.push("/profile")}
+                onFeedback={() => setFeedbackOpen(true)}
                 onLogout={handleLogout}
               />
             </div>
@@ -254,7 +314,7 @@ export function EventsShell({ session, children }: EventsShellProps) {
               <ProfileMenu
                 variant="sidebar"
                 user={user}
-                onViewProfile={() => router.push("/profile")}
+                onFeedback={() => setFeedbackOpen(true)}
                 onLogout={handleLogout}
               />
             </div>
@@ -263,6 +323,18 @@ export function EventsShell({ session, children }: EventsShellProps) {
       }
     >
       <div className={transparent ? "" : "mt-10"}>{children}</div>
+      <button
+        type="button"
+        onClick={() => setFeedbackOpen(true)}
+        className="bg-surface-light text-small text-text-primary border-border-light hover:bg-bg-light focus-visible:ring-primary fixed bottom-4 left-4 z-30 flex items-center gap-2 rounded-full border px-4 py-2 font-medium shadow-md focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none"
+      >
+        <Icon icon={MessageSquarePlus} size="sm" className="text-secondary" />
+        Send feedback
+      </button>
+      <FeedbackDialog
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </AppShell>
   );
 }

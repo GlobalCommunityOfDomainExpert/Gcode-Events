@@ -11,7 +11,7 @@ High-level map of gcode-core-events. For deep dives see [Routing & API](/routing
 - **Zod 4** — event-wizard schema validation
 - **Oracle Cloud** — ORDS REST API (Autonomous DB) as the sole backend, OCI Object Storage for file uploads
 - **Cashfree** — event registration payments (default; legacy Razorpay flow still selectable via `NEXT_PUBLIC_PAYMENT_PROVIDER=razorpay`). Backend in `docs/sql/cashfree/`
-- **Google Identity Services** (`@react-oauth/google`) — OAuth sign-in
+- **Shared sign-in** — sign-in, sign-up, Google and password resets happen on gcode.in (GCODE-Landing-Page); Events only verifies the `gcode_session` cookie
 
 ::: tip This is not stock Next.js
 Per `AGENTS.md`, this Next.js build has breaking changes vs the version in most training data. One confirmed example: **Middleware was renamed to Proxy** in Next 16 (`node_modules/next/dist/docs/01-app/01-getting-started/16-proxy.md`) — a `middleware.ts` file would silently not run. This app has neither `middleware.ts` nor `proxy.ts`; see [Routing & API](/routing-reference) for why.

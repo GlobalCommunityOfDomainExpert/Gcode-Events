@@ -1,8 +1,9 @@
 "use client";
 
-import { ReactNode, Suspense, useEffect } from "react";
+import { ReactNode, Suspense, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "@/hooks/use-session";
+import { syncSession } from "@/lib/api/auth";
 import { getSession } from "@/lib/auth/session";
 
 // useSearchParams() requires a Suspense boundary above it or Next.js can't
@@ -23,18 +24,26 @@ function AppLayoutGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const session = useSession();
+  // Someone signed in on gcode.in has the cookie but no snapshot yet; wait for the server check before bouncing them.
+  const [checked, setChecked] = useState(false);
 
   useEffect(() => {
+    let live = true;
+    syncSession().then(() => live && setChecked(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!checked) return;
     // Re-check directly rather than trusting `session` alone — a dev-mode
     // double-effect pass (React Strict Mode) can observe a stale/transient
     // null from the store hook even though the real session is fine, and a
     // false redirect here is far more disruptive than a redundant read.
-    // /sign-in and /sign-up are intercepted routes (@modal) — a soft
-    // router.replace to either from here doesn't unmount this layout, it
-    // just overlays the modal while this one stays mounted underneath.
-    // Without this guard the effect re-fires once `pathname` reflects the
-    // new URL, sees "still not signed in," and wraps another ?redirect=
-    // around the one it just built — recursing forever.
+    // Never bounce the auth pages themselves: if this effect ever runs while
+    // pathname is already /sign-in or /sign-up, it would wrap another
+    // ?redirect= around the one it just built, recursing forever.
     if (pathname.startsWith("/sign-in") || pathname.startsWith("/sign-up")) {
       return;
     }
@@ -47,7 +56,7 @@ function AppLayoutGate({ children }: { children: ReactNode }) {
       const destination = query ? `${pathname}?${query}` : pathname;
       router.replace(`/sign-in?redirect=${encodeURIComponent(destination)}`);
     }
-  }, [session, router, pathname, searchParams]);
+  }, [checked, session, router, pathname, searchParams]);
 
   if (!session) return null;
 

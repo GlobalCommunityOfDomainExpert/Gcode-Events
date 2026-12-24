@@ -1,5 +1,6 @@
 "use client";
 
+import { parseDurationMs } from "@/lib/duration";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect, useMemo, useState } from "react";
@@ -20,7 +21,6 @@ import {
   RotateCcw,
   Smartphone,
   Ticket,
-  Trophy,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -37,7 +37,7 @@ import {
   draftToPreviewDetail,
 } from "@/lib/api/adapters";
 import { ApiError } from "@/lib/api/client";
-import type { EventDetail } from "@/lib/api/types";
+import type { EventDetail } from "@/lib/api/events";
 import type { Event } from "@/lib/event";
 import { EventDetailData, initialEventData } from "@/lib/zod/event";
 import {
@@ -56,8 +56,8 @@ import {
   TicketsCard,
   WhoSection,
   getEventState,
-} from "@/app/(public)/events/[id]/_components/event-sections";
-import { EventLinksCard } from "@/app/(public)/events/[id]/_components/event-links-card";
+} from "@/app/(public)/(events)/[id]/_components/event-sections";
+import { EventLinksCard } from "@/app/(public)/(events)/[id]/_components/event-links-card";
 
 import { StepDetails } from "./step-details";
 import { StepRegistration } from "./step-registration";
@@ -71,13 +71,12 @@ import {
 import { StepPartners } from "./step-partners";
 import { StepTerms } from "./step-terms";
 import { StepFaqs } from "./step-faqs";
-// TODO(dashboard-port): remove the Rounds tab once the dashboard Rounds page exists.
-import { StepRounds } from "./step-rounds";
 import {
   createEventFromDraft,
   updateEventFromDraft,
   type SaveResult,
 } from "./save-event";
+import { withBasePath } from "@/lib/base-path";
 
 // Create + edit. Tabs pick a section; its form sits beside a preview of just
 // the part of the event page that section controls, rendered at real size
@@ -93,9 +92,7 @@ type SectionId =
   | "faqs"
   | "links"
   | "partners"
-  | "info"
-  // TODO(dashboard-port): remove once the dashboard Rounds page exists.
-  | "rounds";
+  | "info";
 
 interface SectionDef {
   id: SectionId;
@@ -179,15 +176,6 @@ const SECTIONS: SectionDef[] = [
     icon: ClipboardList,
     onPage: false,
   },
-  // TODO(dashboard-port): remove once the dashboard Rounds page exists.
-  {
-    id: "rounds",
-    tab: "Rounds",
-    title: "Rounds",
-    hint: "Screening, semi-finals and finals, with scoring rubrics.",
-    icon: Trophy,
-    onPage: false,
-  },
 ];
 
 // Readable names for the unsaved-changes list.
@@ -214,7 +202,6 @@ const FIELD_LABELS: Partial<Record<keyof EventDetailData, string>> = {
   faqs: "FAQs",
   partners: "Partners",
   stages: "Days & format",
-  rounds: "Rounds",
   advancedAdditionalQuestionsEnabled: "Follow-up questions",
   questions: "Registration questions",
   eligibility: "Who it's for",
@@ -244,8 +231,6 @@ function sectionOf(key: keyof EventDetailData): SectionId | null {
     key.startsWith("audioRecording")
   )
     return "info";
-  // TODO(dashboard-port): remove with the Rounds tab.
-  if (key === "rounds") return "rounds";
   if (key === "terms" || key === "eligibility") return "terms";
   if (
     [
@@ -360,12 +345,11 @@ export function EventEditor(props: EventEditorProps) {
   const { data: modes } = useLookup(getModes);
   const { data: statuses } = useLookup(getStatuses);
   const statusCodes = useMemo(
-    () => Object.fromEntries(statuses.map((s) => [s.id, s.status_code])),
+    () => Object.fromEntries(statuses.map((s) => [s.id, s.code])),
     [statuses],
   );
-  const statusId = (code: string) =>
-    statuses.find((s) => s.status_code === code)?.id;
-  const isDraft = !isEdit || statusCodes[baseDetail.status_id] === "DRAFT";
+  const statusId = (code: string) => statuses.find((s) => s.code === code)?.id;
+  const isDraft = !isEdit || statusCodes[baseDetail.statusId] === "DRAFT";
 
   // ---------------------------------------------- changes + required fields
   const changedKeys = useMemo(
@@ -389,6 +373,17 @@ export function EventEditor(props: EventEditorProps) {
     ...(!data.description.trim()
       ? [{ label: "Description", section: "details" as const }]
       : []),
+    // The GCODE live room needs a length: it sets the end time and the charges.
+    ...(modes.find((m) => m.id === data.mode)?.code === "ONLINE" &&
+    !data.participationLink.trim() &&
+    parseDurationMs(data.duration) === null
+      ? [
+          {
+            label: 'Duration (e.g. "2 hours")',
+            section: "schedule" as const,
+          },
+        ]
+      : []),
   ];
   const valid = missing.length === 0;
   const missingIn = new Set(missing.map((m) => m.section));
@@ -397,7 +392,7 @@ export function EventEditor(props: EventEditorProps) {
   const toEvent = useMemo(() => {
     if (!types.length || !modes.length) return undefined;
     const typeNames = Object.fromEntries(types.map((t) => [t.id, t.name]));
-    const modeNames = Object.fromEntries(modes.map((m) => [m.id, m.mode_name]));
+    const modeNames = Object.fromEntries(modes.map((m) => [m.id, m.code]));
     return (draft: EventDetailData): Event => {
       const event = adaptApiEvent(
         draftToPreviewDetail(baseDetail, draft),
@@ -470,11 +465,11 @@ export function EventEditor(props: EventEditorProps) {
           ? statusId("OPEN")
           : kind === "draft"
             ? statusId("DRAFT")
-            : baseDetail.status_id;
+            : baseDetail.statusId;
       let id = eventId;
       let result: SaveResult;
       if (isEdit && eventId) {
-        result = await updateEventFromDraft(eventId, data, status, initialData);
+        result = await updateEventFromDraft(eventId, data, status);
       } else {
         result = await createEventFromDraft(data, status);
       }
@@ -559,9 +554,6 @@ export function EventEditor(props: EventEditorProps) {
             onAudienceChange={setFormFor}
           />
         );
-      // TODO(dashboard-port): remove with the Rounds tab.
-      case "rounds":
-        return <StepRounds data={data} onChange={update} />;
     }
   }
 
@@ -785,7 +777,7 @@ export function EventEditor(props: EventEditorProps) {
               <div className="flex shrink-0 items-center gap-1">
                 {isEdit && (
                   <a
-                    href={`/events/${eventId}`}
+                    href={withBasePath(`/${eventId}`)}
                     target="_blank"
                     rel="noopener noreferrer"
                     title="Opens the live (saved) page"

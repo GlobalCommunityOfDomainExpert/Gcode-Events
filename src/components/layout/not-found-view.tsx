@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { ButtonLink } from "@/components/atoms";
 import { useSession } from "@/hooks/use-session";
-import { isAdmin } from "@/lib/auth/session";
 import { EventsShell } from "./events-shell";
 
 // Route-level 404, in the GCODE product style used across the family of
@@ -12,7 +11,7 @@ import { EventsShell } from "./events-shell";
 // inside the events shell so navbar and footer stay put.
 export function NotFoundView() {
   const session = useSession();
-  const canSeeMyEvents = !!session && isAdmin(session);
+  const canSeeMyEvents = !!session;
 
   return (
     <EventsShell session={session}>
@@ -38,7 +37,7 @@ export function NotFoundView() {
         </p>
 
         <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <ButtonLink href="/events" variant="primary">
+          <ButtonLink href="/" variant="primary">
             Browse events
           </ButtonLink>
           {canSeeMyEvents ? (

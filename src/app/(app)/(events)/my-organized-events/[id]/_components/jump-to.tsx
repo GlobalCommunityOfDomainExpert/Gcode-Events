@@ -10,6 +10,7 @@ import {
   Download,
   ExternalLink,
   LayoutDashboard,
+  MonitorPlay,
   PencilLine,
   Receipt,
   Search,
@@ -24,6 +25,7 @@ import {
 import { Icon } from "@/components/atoms";
 import type { Event } from "@/lib/event";
 import { eventTools } from "@/lib/organizer";
+import { appUrl, withBasePath } from "@/lib/base-path";
 
 // "Jump to…" for one event's dashboard (Ctrl/⌘ K): every section and the
 // actions organizers look for most, filtered to what this event type uses.
@@ -97,7 +99,7 @@ export function JumpTo({
         keywords: "judges mentors speakers",
         run: go("/panelists"),
       },
-      ...(tools.judging
+      ...(tools.rounds
         ? [
             {
               id: "rounds",
@@ -106,6 +108,18 @@ export function JumpTo({
               icon: Trophy,
               keywords: "scores shortlist leaderboard",
               run: go("/rounds"),
+            },
+          ]
+        : []),
+      ...(tools.liveRoom
+        ? [
+            {
+              id: "live",
+              label: "Live room",
+              group: "Go to" as const,
+              icon: MonitorPlay,
+              keywords: "webinar stream live room recording speakers",
+              run: go("/webinar"),
             },
           ]
         : []),
@@ -179,7 +193,7 @@ export function JumpTo({
         label: "View public page",
         group: "Actions",
         icon: ExternalLink,
-        run: () => window.open(`/events/${event.id}`, "_blank"),
+        run: () => window.open(withBasePath(`/${event.id}`), "_blank"),
       },
       {
         id: "copy",
@@ -188,9 +202,7 @@ export function JumpTo({
         icon: Copy,
         keywords: "share url",
         run: () => {
-          void navigator.clipboard?.writeText(
-            `${window.location.origin}/events/${event.id}`,
-          );
+          void navigator.clipboard?.writeText(appUrl(`/${event.id}`));
           onNotify("Event link copied");
         },
       },
@@ -204,7 +216,16 @@ export function JumpTo({
       },
     ];
     return list;
-  }, [base, event.id, onNotify, router, tools.judging, tools.money]);
+  }, [
+    base,
+    event.id,
+    onNotify,
+    router,
+    tools.judging,
+    tools.rounds,
+    tools.liveRoom,
+    tools.money,
+  ]);
 
   const results = useMemo(() => {
     const t = q.trim().toLowerCase();
